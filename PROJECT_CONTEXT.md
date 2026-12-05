@@ -2,7 +2,7 @@
 
 *Purpose: give a fresh conversation everything it needs to continue this project without re-explaining background. Paste this file's contents (or upload it alongside README.md and data_loader.py) at the start of a new chat.*
 
-*Last updated: 5 Nov 2026 (EDA notebook run on real data; gate G2 failed, so features 11 to 14 dropped and schema is now 0.2.0; detection-scope wording changed with Bibek's approval; split boundaries saved in `docs/split_boundaries.json`).*
+*Last updated: 5 DEC 2026 (EDA notebook run on real data; gate G2 failed, so features 11 to 14 dropped and schema is now 1.0.0; detection-scope wording changed with Bibek's approval; split boundaries saved in `docs/split_boundaries.json`).*
 
 ---
 
@@ -108,13 +108,13 @@ Includes: the verified NRB Regulatory Sandbox pathway (guidelines effective 14 M
 - [x] Sprint 1 issue cards written, `docs/SPRINT1_ISSUES.md` (2 Nov 2026)
 - [x] Claim wording, scope gate and rule baselines locked (2 Nov 2026)
 - [x] Session mechanism corrected in README 5.2 (2 Nov 2026)
-- [x] EDA notebook built and run on the real data (5 Nov 2026): G1 to G7 recorded, split saved. **G2 failed: features 11 to 14 dropped, schema 0.2.0.** Finding: base rates differ strongly between splits (replay pool 2.07%); R1 fires on only 16 rows.
+- [x] EDA notebook built and run on the real data (5 Nov 2026): G1 to G7 recorded, split saved. **G2 failed: features 11 to 14 dropped, schema 1.0.0.** Finding: base rates differ strongly between splits (replay pool 2.07%); R1 fires on only 16 rows.
 
 **Not yet done — next steps, roughly in order:**
 1. **NEPSE data source decision** — see the pinned section below. Non-blocking for Flow A.
 2. Merge the contracts and shared code (issue S1-01); run `tests/test_mock_inference.py` on a real machine (never run yet).
 3. Full ER diagram / database schema (SQLAlchemy models) for `users`, `roles`, `transactions`, `fraud_predictions`, `model_versions`, `audit_logs`, `etl_runs`, `investigation_notes`, `watchlist` (sessions live in Redis) — issue S1-05.
-4. **Next: S1-09.** Run the 0.2.0 feature function on the real data (parity test on the real replay pool, peak memory) and freeze `feature_schema_version` at `1.0.0`. (EDA/split S1-06 is done.)
+4. **Next: S1-11.** 
 5. Model training notebook: baseline + Random Forest + XGBoost on PaySim, with the four-way split, imbalance handling per model, rule baselines R1–R3, with-and-without the balance-consistency feature group, and the full evaluation-metrics table (baseline part is S1-11).
 6. `inference-service` FastAPI app: load trained model artifact, `/predict` endpoint, Pydantic request/response schemas (`shared/schemas/predict.py`).
 7. `core-api` FastAPI app: auth (session + Redis), RBAC, CRUD entities, dashboards (Jinja2), file upload (Flow C), WebSocket push endpoint.

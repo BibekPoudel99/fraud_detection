@@ -1,7 +1,7 @@
 {
-  "run_at_utc": "2026-11-06T07:14:55+00:00",
+  "run_at_utc": "2026-12-05T08:14:50+00:00",
   "notebook": "notebooks/02_features_and_parity.ipynb",
-  "feature_schema_version": "0.2.0",
+  "feature_schema_version": "1.0.0",
   "environment": {
     "python": "3.11.5",
     "pandas": "3.0.5",
@@ -28,12 +28,12 @@
       "validate": true,
       "rows": 1000000,
       "scored_rows": 445100,
-      "seconds": 8.2,
-      "rows_per_second": 122670,
-      "rss_before_mb": 1950,
-      "rss_peak_sampled_mb": 1950,
-      "rss_growth_mb": 0,
-      "lifetime_peak_rss_mb": 2009,
+      "seconds": 17.4,
+      "rows_per_second": 57324,
+      "rss_before_mb": 1924,
+      "rss_peak_sampled_mb": 1947,
+      "rss_growth_mb": 24,
+      "lifetime_peak_rss_mb": 1982,
       "state_accounts": 38876
     },
     "full": {
@@ -41,12 +41,12 @@
       "validate": true,
       "rows": 6362620,
       "scored_rows": 2770409,
-      "seconds": 79.7,
-      "rows_per_second": 79875,
-      "rss_before_mb": 1332,
-      "rss_peak_sampled_mb": 3047,
-      "rss_growth_mb": 1715,
-      "lifetime_peak_rss_mb": 3113,
+      "seconds": 99.6,
+      "rows_per_second": 63854,
+      "rss_before_mb": 1318,
+      "rss_peak_sampled_mb": 3054,
+      "rss_growth_mb": 1736,
+      "lifetime_peak_rss_mb": 3099,
       "state_accounts": 237006
     },
     "state_accounts_after_full_pass": 237006
@@ -65,13 +65,13 @@
     }
   },
   "features_sha256": "5f102f58ba3618731f95a07f6834a068e618736a9f274e26ef52156ca83adea9",
-  "cache_file": "data/cache/features_v0.2.0.parquet",
+  "cache_file": "data/cache/features_v1.0.0.parquet",
   "gates": [
     {
       "gate": "F1",
       "question": "Schema and feature list as pre-registered?",
       "result": "PASS",
-      "detail": "schema 0.2.0, 12 features, no origin-side chain features"
+      "detail": "schema 1.0.0, 12 features, no origin-side chain features"
     },
     {
       "gate": "F2",
@@ -99,7 +99,7 @@
     },
     {
       "gate": "F6",
-      "question": "Cache data/cache/features_v0.2.0.parquet reads back identical?",
+      "question": "Cache data/cache/features_v1.0.0.parquet reads back identical?",
       "result": "PASS",
       "detail": "max abs diff 0.0; 81 MB on disk"
     },
