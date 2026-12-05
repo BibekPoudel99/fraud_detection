@@ -311,7 +311,9 @@ Run these first in the EDA notebook. Record the numbers in this file (section 9)
 1. After a teammate has reviewed the S1-09 PR, set `FEATURE_SCHEMA_VERSION = "1.0.0"` in `shared/features/core.py` (and the comment on that line).
 2. Search for every other mention instead of trusting a list:
    ```powershell
-   Select-String -Path .\shared\*.py, .\tests\*.py, .\docs\*.md, .\*.md, .\notebooks\*.ipynb -Pattern '0\.2\.0' -Recurse
+   Get-ChildItem -Recurse -File -Include *.py,*.md,*.ipynb,*.txt |
+     Where-Object { $_.FullName -notmatch '\\(\.venv|\.git|data)\\' } |
+     Select-String -Pattern '0\.2\.0' | Select-Object Path, LineNumber, Line
    ```
    Typical hits: hard-coded versions in tests; `EXPECTED_SCHEMA_VERSION` in the notebook's config cell; this file (the status line, the section 3 heading, the section 9 freeze bullet, Appendix A); `PROJECT_CONTEXT.md`; the S1-09 card in `docs/SPRINT1_ISSUES.md`. Keep every "dropped in 0.2.0" note: that is history and stays true.
 3. Re-run the notebook with `EXPECTED_SCHEMA_VERSION = "1.0.0"`. All gates PASS, the features hash equals the one above, the cache is now `features_v1.0.0.parquet`. Commit the new `docs/results/s1_09_feature_run.json`; delete the stale `features_v0.2.0.parquet` (gitignored) so nothing trains on an old name.

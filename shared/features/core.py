@@ -20,7 +20,7 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
-FEATURE_SCHEMA_VERSION = "0.2.0"  # draft; becomes 1.0.0 after the real-data parity run (S1-09)
+FEATURE_SCHEMA_VERSION = "1.0.0"  #  1.0.0 after the real-data parity run (S1-09) (done)
 
 
 @dataclass(frozen=True)
