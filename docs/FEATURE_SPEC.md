@@ -1,9 +1,9 @@
 # FEATURE_SPEC.md — features, shared function, and state handling
 
-**Status:** Draft 0.2, updated 5 Nov 2026 after the EDA run. **Owner:** Bibek. **Feature schema version:** `0.2.0` (becomes `1.0.0` after the real-data parity run, S1-09; see section 9).
+**Status:** Draft 0.2, updated 6 Nov 2026 after the S1-09 real-data parity run (all gates passed in two runs with an identical features hash; freeze to `1.0.0` pending, see section 9). **Owner:** Bibek. **Feature schema version:** `0.2.0` (becomes `1.0.0` at the freeze step in section 9).
 **Feeds:** `docs/API_CONTRACT.md` (feature names and `feature_schema_version`), the EDA/split notebook, the model-training notebook, the Flow A fraud consumer, and Flow C batch scoring.
 
-**Read this first.** The gates in section 7 were pre-registered (keep/drop rule fixed before the numbers were seen) and have now been run on the real data (results in section 9). **Gate G2 failed**, so the four origin-side "transfer-then-cash-out" features were dropped and the schema went from 0.1.0 (16 features) to 0.2.0 (12 features). Everything else survived.
+**Read this first.** The gates in section 7 were pre-registered (keep/drop rule fixed before the numbers were seen) and have now been run on the real data (results in section 9). **Gate G2 failed**, so the four origin-side "transfer-then-cash-out" features were dropped and the schema went from 0.1.0 (16 features) to 0.2.0 (12 features). Everything else survived. The real-data parity run (S1-09, section 6.2) has since passed: on the real replay pool the primed stream features equal the batch features exactly.
 
 ---
 
@@ -16,7 +16,7 @@
 | D3 | **Only `TRANSFER` and `CASH_OUT` are scored** (the other three types never reach `/predict`). **Confirmed (section 10).** | PaySim's fraud label appears only on those two types (README sections 1 and 7), so a model has nothing to learn about the other three and any score on them would be meaningless. It also matches the locked detection scope. | Scoring all five types: dilutes the base rate and implies a claim the data cannot support. |
 | D4 | **State is "inbound `TRANSFER` credits per account", read for the recipient only.** No per-origin state and no per-origin spending history. | Confirmed by gate G1 on the real data: 6,353,307 distinct `nameOrig` values in 6,362,620 rows (99.85% distinct), so per-origin history is empty for almost every row. Gate G2 then showed the origin-side chain (did the sender just receive a transfer?) carries no signal, so the state now serves only the recipient-side fan-in features. Memory grows with distinct *recipients*. | Full per-account history for all 6M+ origins: large memory, mostly-degenerate features. |
 | D5 | **Features for the whole dataset come from one chronological pass; the splits are cut afterwards by row position.** State carries across split boundaries. | Production works this way: a transaction in the test period is scored with history that includes earlier (training-period) events. Each row's features still use only earlier rows, so there is no leakage. | Recomputing features per split from empty state: test rows would look like cold-start accounts, unlike anything in production. |
-| D6 | **Flow A starts with state primed from the batch pass, for the accounts that appear in the replay pool only.** | Priming makes replay features *exactly equal* to the batch features for the same rows (test 6), so live-demo numbers and the reported test-style numbers are computed the same way. Only accounts in the replay pool matter, because a row's features depend only on the recipient's state, so only recipient accounts of the replay pool need priming and memory stays small. | Cold start: every account looks new at the start of the replay, which is a demo artefact, not behaviour. |
+| D6 | **Flow A starts with state primed from the batch pass, for the accounts that appear in the replay pool only.** | Priming makes replay features *exactly equal* to the batch features for the same rows (test 6; confirmed on the real replay pool, section 6.2), so live-demo numbers and the reported test-style numbers are computed the same way. Only accounts in the replay pool matter, because a row's features depend only on the recipient's state, so only recipient accounts of the replay pool need priming and memory stays small. | Cold start: every account looks new at the start of the replay, which is a demo artefact, not behaviour. |
 | D7 | **Flow C starts from empty state**, over the uploaded file only, sorted by `step` (stable). | An uploaded file carries no earlier history. The history features are therefore weaker in Flow C than in Flow A. This is a stated limitation, not hidden. | Looking up history for uploaded rows in Redis/Postgres: it would mix an uploaded file with live state. |
 | D8 | **No missing values, ever.** Every feature is defined for every scored row, with an explicit sentinel and, where a sentinel could be ambiguous, a companion flag. | The API contract rejects NaN, and imputation by the model service would be a second implementation of feature logic. | NaN passed through to XGBoost: works, but Logistic Regression would need a separate path. |
 | D9 | **Fitted preprocessing (e.g. the Logistic Regression scaler) lives in the model artifact, not in this function.** | Scaler parameters are learned from the training split; this function holds only stateless, deterministic logic. (Same boundary as `API_CONTRACT.md` section 2.) | Fitting a scaler in the shared function: it would leak validation/test statistics or need its own versioning. |
@@ -141,11 +141,11 @@ A crash before step 5 means redelivery: features are recomputed from the unchang
 
 ### Priming (D6), done by your ETL
 
-After the batch pass over the rows *before* the replay pool, copy `store.get(name)` into Redis for every `name` in `{nameDest}` of the replay-pool rows (features read the recipient only), and record it in `etl_runs`. Test 6 shows this reproduces batch features exactly (synthetic data; you will repeat it on real data).
+After the batch pass over the rows *before* the replay pool, copy `store.get(name)` into Redis for every `name` in `{nameDest}` of the replay-pool rows (features read the recipient only), and record it in `etl_runs`. Test 6 shows this reproduces batch features exactly on synthetic data, and the S1-09 run confirmed it on the real replay pool (section 6.2).
 
 ## 6. Tests and acceptance criteria
 
-`tests/test_features.py` (13 feature tests; 30 with the API schema tests, pass on synthetic data in my sandbox; **the real-data runs below are yours**). Mutation checks: deliberately updating state before scoring, or moving the window boundary by one step, each make tests fail.
+`tests/test_features.py` (13 feature tests; 30 with the API schema tests, pass on synthetic data in my sandbox; the real-data run is section 6.2). Mutation checks: deliberately updating state before scoring, or moving the window boundary by one step, each make tests fail.
 
 | # | What it proves |
 |---|---|
@@ -159,12 +159,22 @@ After the batch pass over the rows *before* the replay pool, copy `store.get(nam
 | 7 | All outputs finite; columns equal `FEATURE_NAMES` in order; only scored types; ratios within the clip. |
 | 8 | Out-of-order input rejected; out-of-scope type cannot be scored; self-transfer reads state before update; NaN event rejected. |
 
-**Real-data acceptance criteria (for the training notebook and workers):**
-- Test 6 repeated on the real replay pool: maximum absolute difference between batch and primed-stream features is `0.0`.
-- Feature table is finite and has exactly `FEATURE_NAMES` columns.
-- Feature parquet file name carries `FEATURE_SCHEMA_VERSION`; the model artifact stores the same string.
+**Real-data acceptance criteria (S1-09, checked by `notebooks/02_features_and_parity.ipynb`).** A run is accepted only if every gate passes; the notebook stops with an error otherwise. Results are in section 6.2.
 
-**Cost.** On 300,000 synthetic events in my sandbox the batch pass ran at about 80,000 rows per second, which would put the 6.36M-row pass at roughly a minute or two. Real rows and your machine will differ, so treat it as an order of magnitude and cache the result. State memory grows with distinct *recipients of transfers*. Measure peak memory on the first 1M real rows before running the full pass.
+| Gate | Requirement |
+|---|---|
+| F1 | Schema is the pre-registered version (`0.2.0` until the freeze), 12 features, no `orig_inbound` names. |
+| F2 | The frame has exactly 6,362,620 rows (the `data_loader.py` run on the real CSV). |
+| F3 | One feature row per `TRANSFER`/`CASH_OUT` row; columns equal `FEATURE_NAMES` in order; all values finite; ratio within `[0, 10]`; flags 0/1; count a non-negative integer; log features non-negative. |
+| F4a, F4b | Features for a prefix (first 1M rows; all rows before the replay pool) equal the same rows from the full pass, maximum absolute difference exactly `0.0` (test 3 on real data). |
+| F5 | The trusted path (`validate=False`) equals the validated path on the first 1M rows, exactly. |
+| F6 | `data/cache/features_v<version>.parquet` reads back identical. |
+| F7 | **Priming parity:** primed JSON-backed stream features equal the batch features on the whole replay pool, maximum absolute difference exactly `0.0` (test 6 on real data). |
+| F8 | **Control:** the same stream from an empty store differs, so F7 could have failed. |
+
+Also required, checked later: the model artifact stores the same `FEATURE_SCHEMA_VERSION` string as the feature file name (S1-11); the parity test is repeated against the real Redis-backed store once it exists (the JSON store used in S1-09 has the same layout).
+
+**Cost.** Measured, see section 6.2. State memory grows with distinct *recipients of transfers*.
 
 ### 6.1 Rule baselines (extra rows in the model comparison table)
 
@@ -181,6 +191,72 @@ Rules for using them:
 2. They output yes/no, not a score, so report precision, recall, F1 and the confusion matrix; PR-AUC is "n/a (no score)".
 3. Same test rows and same denominator as the ML models (gate G6).
 4. If a one-line rule (R2 or R3) comes close to XGBoost, **say so in the report.** It is a finding about how simple PaySim's fraud is, and it feeds the artefact-risk discussion in section 3. Do not hide it.
+
+### 6.2 Real-data run (S1-09, 6 Nov 2026)
+
+**What was run.** `notebooks/02_features_and_parity.ipynb`, twice (07:03 and 07:14 UTC), Python 3.11.5, pandas 3.0.5, numpy 2.4.6, Windows (as reported by `platform`), every event validated by `TransactionEvent` (`validate=True`). One chronological `build_feature_table` pass over all 6,362,620 rows; labels were dropped at load and never read. Then, for the replay pool (rows from 6,040,750, from `docs/split_boundaries.json`; 321,870 rows, 5.06% of the data, cut at the start of a `step`):
+
+1. Batch pass over the rows before the pool, giving state at the boundary.
+2. State copied, for the recipient accounts of the pool's scored rows only, into a JSON-backed store in the Redis layout of section 5.
+3. The pool streamed through the Flow A worker sequence (`compute_features`, then `update_dest_state`).
+4. Comparison with the batch features for the same rows, exact equality required.
+5. Control: the same stream from an empty store.
+
+The numbers below come from `docs/results/s1_09_feature_run.json` (the second run overwrote the first; the first run's figures are from its own JSON report).
+
+**Gate results (both runs):**
+
+| Gate | Result | Detail |
+|---|---|---|
+| F1 | PASS | Schema `0.2.0`, 12 features, no origin-side chain features. |
+| F2 | PASS | 6,362,620 rows. |
+| F3 | PASS | 2,770,409 rows x 12 columns, none of the integrity checks failed. |
+| F4a | PASS | First-1M features equal the same rows of the full pass: max abs diff `0.0`. |
+| F4b | PASS | Features of all rows before the replay pool equal the same rows of the full pass: `0.0`. |
+| F5 | PASS | `validate=False` equals `validate=True` on the first 1M rows: `0.0`. |
+| F6 | PASS | Parquet cache reads back identical (`0.0`); 81 MB on disk. |
+| F7 | PASS | 133,794 scored replay rows; max abs diff `0.0`; bitwise equal; 50,325 accounts primed. |
+| F8 | PASS | Cold start differs on 55,474 of 133,794 rows. |
+
+**Reproducibility.** The SHA-256 of the feature table (index and values) was `5f102f58ba3618731f95a07f6834a068e618736a9f274e26ef52156ca83adea9` in both runs.
+
+**Parity detail:**
+
+| Quantity | Value |
+|---|---|
+| Scored rows in the whole dataset | 2,770,409 |
+| Replay pool: rows / scored rows | 321,870 / 133,794 |
+| Distinct recipient accounts of the pool's scored rows / those with prior state, primed | 119,253 / 50,325 (42.2%) |
+| Maximum absolute difference, primed stream vs batch | `0.0` (bitwise equal) |
+| Control, cold start: rows differing from batch | 55,474 of 133,794 (41.5%) |
+| ...of which `dest_has_prior_inbound_transfer` / `dest_inbound_transfer_count_24h` | 55,474 / 24 rows |
+
+**Cost** (validated path; times are for one machine, RSS is process memory sampled every 50 ms, so a very short spike can be missed):
+
+| Pass | Rows | Scored rows | Seconds (run 1 / run 2) | Rows per second (run 1 / run 2) | RSS before the pass (MB) | Peak RSS (MB) | Extra memory the pass needed (MB) | State accounts |
+|---|---|---|---|---|---|---|---|---|
+| First 1M rows | 1,000,000 | 445,100 | 8.8 / 8.2 | 113,834 / 122,670 | 1,953 / 1,950 | 1,953 / 1,950 | not measurable (see below) | 38,876 |
+| Full pass | 6,362,620 | 2,770,409 | 56.9 / 79.7 | 111,766 / 79,875 | 1,335 / 1,332 | 3,071 / 3,047 | 1,736 / 1,715 | 237,006 |
+
+**Reading the numbers (state this in the report).**
+- **Speed:** the same computation took 57 s in one run and 80 s in the other on the same machine, so quote a range (about 80,000 to 112,000 rows per second, one to one and a half minutes for the full pass), not a single figure.
+- **Memory:** the full pass peaked at about 3.05 to 3.07 GB of process memory, of which about 1.3 GB was already there (the loaded nine-column frame); the pass itself needed about 1.7 GB. What that 1.7 GB is made of was not profiled. The lifetime peak the operating system reported (3,113 and 3,116 MB) agrees with the sampled peak.
+- **The 1M memory figure is not usable.** Both runs show 0 MB of extra memory for the first 1M rows. The process already held freed memory from loading the data and reused it, so the figure does not measure the pass. Use the full-pass figures for capacity; use the 1M run only for speed.
+- **Live memory is a different quantity.** In the Flow A worker the state lives in Redis, not in process memory. The store held 237,006 accounts after the full pass; the Redis memory for that was not measured and must be measured when the worker exists. Do not quote the process figure for it.
+- **What the cold-start control shows.** Pre-boundary history matters mostly through the lifetime flag (`dest_has_prior_inbound_transfer`, 55,474 rows). The 24-step window reaches across the boundary for only 24 rows, because it can only touch rows within about 24 steps of the boundary. So the window logic *across the boundary* was exercised on real data by only 24 rows, and its 23-versus-24-step behaviour rests mainly on unit test 2. The control says nothing about how often the count feature is non-zero overall; that distribution has not been looked at yet (section 10, open items).
+
+**Why this design (viva-ready).**
+
+| Choice | Reason | Alternative rejected |
+|---|---|---|
+| Exact equality (`0.0`), not a tolerance | Both paths run the same Python functions on the same floats in the same order. Any difference is a real bug; a tolerance would hide it. | `np.allclose`: would pass a window error whose effect is small. |
+| Prime only the recipients of the pool's scored rows | A row's features read only its recipient's state (D4), so no other account can matter. Memory stays small, as it will in Redis. | Copy the whole state: same result, far more memory. |
+| Worker sequence with a JSON round trip | Tests the exact call order and the serialisation the worker will use, before Redis exists. | `process_event` on a `DictStore`: already covered by tests 5 and 6, and it does not exercise the worker's order or serialisation on real values. |
+| Cold-start control | Shows the priming step does work. Without it a passing F7 could mean the test is blind. | Reporting F7 alone. |
+| No labels in the notebook | Nothing decided here can be informed by labels. | Loading `isFraud` "for later". |
+| Two identical runs, compared by hash | Shows the result does not depend on a session or on run order. | A single run. |
+
+**What this does not show.** It does not show that the features are *useful* (that is the model comparison, S1-11 onward). It does not test Redis itself, concurrent consumers (a single consumer is required, section 5), or Flow C (which starts from empty state by design, D7).
 
 ## 7. EDA gates (decision rules fixed in advance)
 
@@ -213,7 +289,7 @@ Run these first in the EDA notebook. Record the numbers in this file (section 9)
 
 ## 9. Change policy and freeze
 
-- **Freeze:** gates G1 to G7 are run and recorded below. The version becomes `1.0.0` after the real-data parity run (test 6 on the real replay pool, S1-09). Until then the schema is `0.x` and the API contract's `1.0.0` examples are illustrative.
+- **Freeze:** gates G1 to G7 are run and recorded below, and the real-data parity run (S1-09, section 6.2) has passed twice with an identical features hash. The version becomes `1.0.0` at the freeze step below. Until then the schema is `0.x` and the API contract's `1.0.0` examples are illustrative.
 - **Any** change to `FEATURE_NAMES`, a formula, `window_steps` or `ratio_clip` bumps `FEATURE_SCHEMA_VERSION`: MAJOR for a removed/renamed/redefined feature, MINOR for an added one, PATCH for no change in output (refactor only). The model artifact stores the version; `/predict` returns 409 on a mismatch (`API_CONTRACT.md`).
 - Changes go through a PR that updates this file and `shared/features/` together.
 
@@ -228,6 +304,18 @@ Run these first in the EDA notebook. Record the numbers in this file (section 9)
 | G5 | 0 self-transfers | Informational. |
 | G6 | 8,213 frauds: 0.1291% of all rows, 0.2965% of scoped rows. Fraud is roughly 11 per step in every split while volume per step falls, so **base rates differ strongly between splits** (the replay pool is the most inflated, 2.07%) | Every metric states its split's base rate; precision and PR-AUC are not comparable across splits. |
 | G7 | 16 flagged rows in total; R1 on train: TP 3, FP 0, FN 3,630 | R1 is expected to be near-useless as a detector (documented rule and observed behaviour do not match). Report it as is. |
+| S1-09 (6 Nov 2026, `notebooks/02_features_and_parity.ipynb`, two runs) | F1 to F8 all PASS: primed replay features equal batch features exactly (max abs diff `0.0`, 133,794 rows); prefix property holds; trusted path equals validated path; cache reads back identical; the cold-start control differs on 55,474 rows. Features hash `5f102f58ba3618731f95a07f6834a068e618736a9f274e26ef52156ca83adea9` in both runs. | Schema may be frozen at `1.0.0` (below). Details and caveats: section 6.2. |
+
+**Freezing at 1.0.0 (remaining steps).** The move from `0.2.0` to `1.0.0` changes **no feature output**, so it is a declared promotion ("parity verified on real data"), not a MAJOR/MINOR/PATCH change under the rules above. The proof is the hash: the `1.0.0` run must reproduce `5f102f58ba3618731f95a07f6834a068e618736a9f274e26ef52156ca83adea9` exactly. If it does not, something other than the label changed; stop and find it.
+
+1. After a teammate has reviewed the S1-09 PR, set `FEATURE_SCHEMA_VERSION = "1.0.0"` in `shared/features/core.py` (and the comment on that line).
+2. Search for every other mention instead of trusting a list:
+   ```powershell
+   Select-String -Path .\shared\*.py, .\tests\*.py, .\docs\*.md, .\*.md, .\notebooks\*.ipynb -Pattern '0\.2\.0' -Recurse
+   ```
+   Typical hits: hard-coded versions in tests; `EXPECTED_SCHEMA_VERSION` in the notebook's config cell; this file (the status line, the section 3 heading, the section 9 freeze bullet, Appendix A); `PROJECT_CONTEXT.md`; the S1-09 card in `docs/SPRINT1_ISSUES.md`. Keep every "dropped in 0.2.0" note: that is history and stays true.
+3. Re-run the notebook with `EXPECTED_SCHEMA_VERSION = "1.0.0"`. All gates PASS, the features hash equals the one above, the cache is now `features_v1.0.0.parquet`. Commit the new `docs/results/s1_09_feature_run.json`; delete the stale `features_v0.2.0.parquet` (gitignored) so nothing trains on an old name.
+4. After merging, tag `feature-schema-1.0.0`. From then on any change to `FEATURE_NAMES`, a formula, `window_steps` or `ratio_clip` bumps the version under the rules above, and the model artifact and `/predict` enforce it (409 on mismatch).
 
 ## 10. Decisions
 
@@ -241,8 +329,14 @@ Run these first in the EDA notebook. Record the numbers in this file (section 9)
 5. **Detection-scope wording changed (approved by Bibek):** the system "detects fraud transactions of type TRANSFER and CASH_OUT as labelled by PaySim, which simulates account-takeover fund-draining; the two legs are not linked at the account level in the dataset (EDA gate G2), so the features do not model the chain." README abstract, objective 2 and section 10 updated to match.
 6. **Base rates differ per split** (G6). Every reported metric states the prevalence of the split it was computed on.
 
+**Resolved (6 Nov 2026), after the S1-09 run:**
+7. **Parity on real data holds.** Primed replay features equal the batch features exactly (section 6.2); the result reproduced in a second run (same hash). Not yet frozen: the `1.0.0` step is in section 9.
+8. **Memory and speed measured** (section 6.2). The first-1M memory figure is not usable; the full-pass figures are.
+
 **Still open:**
-- `PROJECT_CONTEXT.md` says the replay pool is separate from Test because the two pipelines "compute features differently: online Redis state vs. batch dataframe". With D1 and D6 they compute them identically and can be reconciled exactly. The split stays as locked; only that justification needs rewording.
+- Repeat the parity test against the real Redis-backed store once it exists, and measure the Redis memory for the account state. A failure there is a store bug, not a schema change.
+- Look at the distribution of `dest_inbound_transfer_count_24h` (and of `dest_has_prior_inbound_transfer`) on the **train** split, and include both in the ablation of the model comparison. The S1-09 control shows the window logic crossed the replay boundary for only 24 rows; it says nothing about how often the count is non-zero.
+- `PROJECT_CONTEXT.md` says the replay pool is separate from Test because the two pipelines "compute features differently: online Redis state vs. batch dataframe". With D1 and D6 they compute them identically, and the two were reconciled exactly on the real replay pool (section 6.2). The split stays as locked; only that justification needs rewording.
 
 ## Sources
 
