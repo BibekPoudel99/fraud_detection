@@ -2,7 +2,7 @@
 
 *Purpose: give a fresh conversation everything it needs to continue this project without re-explaining background. Paste this file's contents (or upload it alongside README.md and data_loader.py) at the start of a new chat.*
 
-*Last updated: 5 DEC 2026 (EDA notebook run on real data; gate G2 failed, so features 11 to 14 dropped and schema is now 1.0.0; detection-scope wording changed with Bibek's approval; split boundaries saved in `docs/split_boundaries.json`).*
+*Last updated: 5 Dec 2026 (S1-09 run on the real data, all gates PASS twice; `core-api` foundation built; decisions D-1 to D-6 settled; handover briefs written for Members B and C). Earlier: 5 Nov 2026 (EDA run; gate G2 failed, so features 11 to 14 were dropped and the schema is 0.2.0; detection-scope wording changed with Bibek's approval).*
 
 ---
 
@@ -25,9 +25,11 @@ Bibek, a BIT (Bachelor of Information Technology) student at **Himalayan Whiteho
 2. **`data_loader.py`** — standalone, working Python utility implementing Parquet caching for the PaySim CSV (reads CSV once, caches as Parquet, loads from cache on subsequent runs). Syntax-verified. Ready to drop into the repo as-is; imported via `from data_loader import load_paysim`.
 3. **`project-comparison-verified.md`** — historical document from the domain-selection stage (Fraud Detection vs. Agriculture). Superseded by README.md for anything it contradicts; useful only for the reasoning trail behind why fraud detection was chosen.
 4. **`docs/API_CONTRACT.md`** — the `/predict` request/response contract between `core-api`/workers and `inference-service` (named feature object, `feature_schema_version` check, tier thresholds returned by the service, error and retry rules, mock server for Members B and C). Draft v1.0, pending review.
-5. **`docs/FEATURE_SPEC.md`** — column-by-column feature spec, 12 features (schema 0.2.0; four origin-side chain features dropped after gate G2), FIU-Nepal red-flag mapping (only one of five partly representable), the single shared feature function (`compute_features` / `update_dest_state`), state and priming rules, seven EDA gates with pre-registered decision rules, rule baselines R1–R3. Draft 0.2 (schema `0.2.0`, frozen as `1.0.0` after the real-data parity run, S1-09). Gate results G1 to G7 recorded in section 9.
-6. **`docs/SPRINT1_ISSUES.md`** — 12 ready-to-paste GitHub issue cards (S1-00 to S1-11).
+5. **`docs/FEATURE_SPEC.md`** — column-by-column feature spec, 12 features (schema 0.2.0; four origin-side chain features dropped after gate G2), FIU-Nepal red-flag mapping (only one of five partly representable), the single shared feature function (`compute_features` / `update_dest_state`), state and priming rules, seven EDA gates with pre-registered decision rules, rule baselines R1–R3. Draft 0.2 (schema `0.2.0`; real-data run S1-09 passed gates F1 to F8 twice with identical features SHA-256 `5f102f58...ea9`, parity max abs difference exactly 0.0; freeze to `1.0.0` is a separate label-only PR). Gate results G1 to G7 in section 9, S1-09 results in section 6.2.
+6. **`docs/SPRINT1_ISSUES.md`** — 18 ready-to-paste GitHub issue cards (S1-00 to S1-17).
 7. **Shared code bundle** (`shared/schemas/predict.py`, `shared/features/`, `tools/mock_inference.py`, `tests/`) — written to accompany the two specs; 29 tests pass on synthetic data; the mock-server test has not been run yet. Lands in the repo via issue S1-01.
+8. **`core-api/` foundation** (`core-api/foundation` branch, zip `core-api-foundation.zip`): app factory, settings, async DB, nine models with CHECK constraints, Alembic environment, `require_role`, pagination, test fixtures, seed script, `docs/ER_DIAGRAM.md`. Written but **not yet run on a second machine**; unpinned requirements on purpose until `pip freeze` on a working install.
+9. **`handover/MEMBER_B_BACKEND_BRIEF.md` and `handover/MEMBER_C_FRONTEND_BRIEF.md`** — one file per member, pasted into their own Claude chat; identical interface contract in section 3.
 
 ## Literature — verification status (all confirmed real, do not re-litigate)
 
@@ -108,13 +110,15 @@ Includes: the verified NRB Regulatory Sandbox pathway (guidelines effective 14 M
 - [x] Sprint 1 issue cards written, `docs/SPRINT1_ISSUES.md` (2 Nov 2026)
 - [x] Claim wording, scope gate and rule baselines locked (2 Nov 2026)
 - [x] Session mechanism corrected in README 5.2 (2 Nov 2026)
-- [x] EDA notebook built and run on the real data (5 Nov 2026): G1 to G7 recorded, split saved. **G2 failed: features 11 to 14 dropped, schema 1.0.0.** Finding: base rates differ strongly between splits (replay pool 2.07%); R1 fires on only 16 rows.
+- [x] S1-09 run on the real data (5 Nov 2026): gates F1 to F8 PASS twice, parity max abs difference 0.0, features hash identical across runs.
+- [x] `core-api` foundation, ER diagram and decisions D-1 to D-6 (5 Dec 2026); handover briefs for B and C written.
+- [x] EDA notebook built and run on the real data (5 Nov 2026): G1 to G7 recorded, split saved. **G2 failed: features 11 to 14 dropped, schema 0.2.0.** Finding: base rates differ strongly between splits (replay pool 2.07%); R1 fires on only 16 rows.
 
 **Not yet done — next steps, roughly in order:**
 1. **NEPSE data source decision** — see the pinned section below. Non-blocking for Flow A.
 2. Merge the contracts and shared code (issue S1-01); run `tests/test_mock_inference.py` on a real machine (never run yet).
-3. Full ER diagram / database schema (SQLAlchemy models) for `users`, `roles`, `transactions`, `fraud_predictions`, `model_versions`, `audit_logs`, `etl_runs`, `investigation_notes`, `watchlist` (sessions live in Redis) — issue S1-05.
-4. **Next: S1-11.** 
+3. Review and run the `core-api` foundation on a second machine (Member B), generate the first Alembic migration, pin requirements. Models and ER diagram exist (S1-05 delivered by Bibek).
+4. **Next: freeze `feature_schema_version` at `1.0.0`** (branch `ml/freeze-1.0.0`; hash must stay `5f102f58...ea9`), then S1-11. Open from S1-09: repeat the parity test against the real Redis store and measure its memory.
 5. Model training notebook: baseline + Random Forest + XGBoost on PaySim, with the four-way split, imbalance handling per model, rule baselines R1–R3, with-and-without the balance-consistency feature group, and the full evaluation-metrics table (baseline part is S1-11).
 6. `inference-service` FastAPI app: load trained model artifact, `/predict` endpoint, Pydantic request/response schemas (`shared/schemas/predict.py`).
 7. `core-api` FastAPI app: auth (session + Redis), RBAC, CRUD entities, dashboards (Jinja2), file upload (Flow C), WebSocket push endpoint.
@@ -127,8 +131,8 @@ Includes: the verified NRB Regulatory Sandbox pathway (guidelines effective 14 M
 ## Team and ownership (see `docs/TASKS.md` for the full split and Sprint 1)
 
 - **Bibek — lead.** Owns ML (training, evaluation), the ETL pipeline, `inference-service`, workers, and infrastructure (Docker, compose, nginx). Assigns tasks to the other two as GitHub Issues.
-- **Member B — backend and security.** `core-api` skeleton, DB models + Alembic, auth/sessions, RBAC, Users CRUD, audit-log writer, access-control tests.
-- **Member C — features and frontend.** Jinja2 layout and CSS, login and customer pages, Notes and Watchlist CRUD, later dashboards, WebSocket view, CSV upload UI, export.
+- **Member B — backend and security.** Schema owner, auth/sessions, RBAC and access-control tests, Users CRUD, audit-log service, internal predictions endpoint (cards S1-07, S1-10, S1-12, S1-13, S1-17). The skeleton and models were built by Bibek as the foundation PR.
+- **Member C — features and frontend.** Jinja2 layout and CSS, login and registration pages, customer pages, Notes and Watchlist CRUD (cards S1-03, S1-08, S1-14, S1-15, S1-16), later dashboards, WebSocket view, CSV upload UI, export.
 - No fixed dates yet; work started from the day this was written.
 
 ## Locked CRUD / list decisions (README 5.13, 5.14)
@@ -139,6 +143,15 @@ Includes: the verified NRB Regulatory Sandbox pathway (guidelines effective 14 M
 - **Customer role has no CRUD entity.**
 - `fraud_predictions`, `audit_logs`, `model_versions` and `etl_runs` stay append-only by design.
 - **Self-registration creates Customer accounts only** (default assumed in the Sprint 1 cards; Admin and Analyst accounts are created by an Admin).
+
+## Decisions settled 5 Dec 2026 (closed unless Bibek reopens)
+
+- **D-1:** Customer-submitted transactions are stored (`source='customer_submit'`) and shown "Not scored yet"; no scoring in Sprint 1 (stateful features need recipient history only the replay worker has; revisit after Flow A runs).
+- **D-2:** `audit_logs.review_status` in `PENDING`, `CONFIRMED_FRAUD`, `FALSE_POSITIVE` (constant + DB CHECK).
+- **D-3:** `shared/` importable via repo root on `PYTHONPATH` (local and Docker).
+- **D-4:** `watchlist.status` in `ACTIVE`, `UNDER_REVIEW`, `CLEARED` (constant + DB CHECK).
+- **D-5:** Workers do not write to PostgreSQL; they post decisions to `core-api` `POST /internal/predictions` (token-protected, server-set `decision_written_at`, idempotent). `docs/API_CONTRACT.md` section 14.
+- **D-6:** `inference-service` has `GET /health` and checks `X-Internal-Token`.
 
 ## PINNED OPEN ITEM — NEPSE data source (do not let this drop)
 

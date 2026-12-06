@@ -24,9 +24,17 @@ S1-02 core-api skeleton (B) --> S1-04 Docker/compose (Bibek)
         \--> S1-05 DB models + Alembic (B) --> S1-07 auth (B) --> S1-10 roles + access tests (B)
 S1-03 Jinja2 layout (C) --> S1-08 login pages (C)  (mock until S1-07 merges)
 S1-06 EDA + split (Bibek) --> S1-09 feature function on real data (Bibek) --> S1-11 baseline models (Bibek)
+S1-10 (B) --> S1-12 Users CRUD (B)          S1-13 audit service (B) --> S1-17 internal predictions endpoint (B)
+S1-08 (C) --> S1-14 customer pages, S1-15 notes CRUD, S1-16 watchlist CRUD (C)
 ```
 
 Start in parallel on day one: S1-00, S1-01, S1-02, S1-03, S1-06.
+
+**Status update, 5 Dec 2026.**
+- **S1-02 and S1-05 were built by Bibek** as one foundation PR (`core-api/foundation`: app factory, settings, async DB, nine models, Alembic environment, `require_role`, pagination, test fixtures, `docs/ER_DIAGRAM.md`), because they blocked everything else. Member B reviews it and runs its tests on their own machine; B's first card is then S1-07. The foundation has not yet been run on a second machine, so expect small fixes in that review.
+- **S1-09** is run on the real data (all gates PASS twice, identical features hash); only the freeze to `1.0.0` and the Redis-store check remain.
+- **Cards S1-12 to S1-17** are new. Their full text (goal, criteria, files, dependencies, how to test) is in `handover/MEMBER_B_BACKEND_BRIEF.md` and `handover/MEMBER_C_FRONTEND_BRIEF.md`; the summaries below are for the board.
+- **Decisions D-1 to D-6** are settled (see the end of this file).
 
 ---
 
@@ -94,7 +102,7 @@ Expect `risk_tier` = `HIGH_RISK` and `model_version` = `mock-0`.
 
 ### S1-02 core-api skeleton: app factory, settings, async DB session
 
-**Assignee:** Member B  **Labels:** `core-api`  **Branch:** `core-api/skeleton`
+**Assignee:** ~~Member B~~ Bibek (done as `core-api/foundation`, 5 Dec 2026; Member B reviews)  **Labels:** `core-api`  **Branch:** `core-api/foundation`
 
 **Goal:** a running `core-api` that every other piece can plug into: configuration from `.env`, an async database session, and one health route.
 
@@ -178,7 +186,7 @@ docker compose down; docker compose up -d   # data volume still there
 
 ### S1-05 SQLAlchemy 2.0 models, first Alembic migration, ER diagram
 
-**Assignee:** Member B (schema owner)  **Labels:** `db`, `core-api`  **Branch:** `db/models-and-first-migration`
+**Assignee:** ~~Member B~~ Bibek built the models in `core-api/foundation` (5 Dec 2026). Member B stays schema owner from here: reviews them, generates and reviews the first Alembic migration, and owns every later schema change  **Labels:** `db`, `core-api`  **Branch:** `core-api/foundation` (models), `db/first-migration` (B)
 
 **Goal:** every table the platform needs, as async SQLAlchemy models plus one reviewed Alembic migration, with the append-only tables protected and the ER diagram written down.
 
@@ -219,13 +227,13 @@ The schema is also a shared file: this PR contains **only** models and the migra
 **Goal:** answer the seven EDA gates in `docs/FEATURE_SPEC.md` section 7 with real numbers, and cut the PaySim data into train / validation / test / replay pool in chronological order.
 
 **Acceptance criteria**
-- [ x] `notebooks/01_eda_and_split.ipynb` runs top to bottom from the Parquet cache.
-- [ x] Gates G1 to G7 each have their question, the computed numbers and the decision taken (using the rule written in the spec). **Label-conditioned gates (G2, G7) are computed on the train split only**; the cutoffs in the notebook's first cell are set before the first run and committed.
-- [ x] The split is by **row position in the original order** (about 70 / 15 / 10 / 5 percent, README 7.1), each cut snapped to the start of a `step`, with the exact boundary row indexes saved to `docs/split_boundaries.json` (small file, committed).
-- [x ] Asserted in the notebook: `step` is non-decreasing across the whole frame; the four ranges are contiguous, ordered and do not overlap; every row belongs to exactly one split.
-- [x ] A table of row count, fraud count and fraud rate per split, **both over all rows and over `TRANSFER` + `CASH_OUT` only** (gate G6).
-- [ x] The notebook never fits anything on validation, test or replay data.
-- [x ] Gate results pasted into `docs/FEATURE_SPEC.md` section 9.
+- [ ] `notebooks/01_eda_and_split.ipynb` runs top to bottom from the Parquet cache.
+- [ ] Gates G1 to G7 each have their question, the computed numbers and the decision taken (using the rule written in the spec). **Label-conditioned gates (G2, G7) are computed on the train split only**; the cutoffs in the notebook's first cell are set before the first run and committed.
+- [ ] The split is by **row position in the original order** (about 70 / 15 / 10 / 5 percent, README 7.1), each cut snapped to the start of a `step`, with the exact boundary row indexes saved to `docs/split_boundaries.json` (small file, committed).
+- [ ] Asserted in the notebook: `step` is non-decreasing across the whole frame; the four ranges are contiguous, ordered and do not overlap; every row belongs to exactly one split.
+- [ ] A table of row count, fraud count and fraud rate per split, **both over all rows and over `TRANSFER` + `CASH_OUT` only** (gate G6).
+- [ ] The notebook never fits anything on validation, test or replay data.
+- [ ] Gate results pasted into `docs/FEATURE_SPEC.md` section 9.
 
 **Files likely touched:** `notebooks/01_eda_and_split.ipynb`, `docs/split_boundaries.json`, `docs/FEATURE_SPEC.md`.
 
@@ -298,18 +306,19 @@ docker compose exec redis redis-cli keys "*"    # the session key exists after l
 **Goal:** prove on the real PaySim data that training and streaming features are identical, measure the cost, and freeze `feature_schema_version` at `1.0.0`.
 
 **Acceptance criteria**
-- [ ] Peak memory and run time measured on the first 1M real rows, then on the full pass; numbers written in `docs/FEATURE_SPEC.md` section 6.
-- [ ] Features for all scored rows are cached as `data/cache/features_v<version>.parquet` (gitignored).
-- [ ] **Parity on real data:** state primed at the replay-pool boundary for the recipient accounts of the replay pool reproduces the batch features with a maximum absolute difference of exactly `0.0`.
-- [ ] The same parity test passes against the **real Redis-backed store** once it exists (until then, against the JSON stand-in).
+- [x] Peak memory and run time measured on the full pass (the first-1M figure was unusable because freed memory was reused; documented in `docs/FEATURE_SPEC.md` section 6.2).
+- [x] Features for all scored rows are cached as `data/cache/features_v<version>.parquet` (gitignored).
+- [x] **Parity on real data** (maximum absolute difference exactly `0.0`, run twice, identical features SHA-256 `5f102f58...ea9`): state primed at the replay-pool boundary for the recipient accounts of the replay pool reproduces the batch features with a maximum absolute difference of exactly `0.0`.
+- [ ] The same parity test passes against the **real Redis-backed store** once it exists (until then, against the JSON stand-in). *(Open until the Redis store exists.)*
 - [x] Gate G2 failed (5 Nov 2026): features 11 to 14 were dropped; the schema is now `0.2.0` with 12 features, already changed in `FEATURE_SPEC.md` and `shared/features/` together. Priming needs recipient accounts only.
-- [ ] `FEATURE_SCHEMA_VERSION` set to `1.0.0` and gate results filled in.
+- [x] Gate results filled in (`docs/FEATURE_SPEC.md` 6.2, `docs/results/s1_09_feature_run.json`).
+- [ ] `FEATURE_SCHEMA_VERSION` set to `1.0.0` (separate PR `ml/freeze-1.0.0`; the hash must stay identical).
 
-**Files likely touched:** `shared/features/`, `docs/FEATURE_SPEC.md`, `notebooks/02_features.ipynb`, `tests/`.
+**Files likely touched:** `shared/features/`, `docs/FEATURE_SPEC.md`, `notebooks/02_features_and_parity.ipynb`, `tests/`.
 
 **Depends on:** S1-06.
 
-**How to test:** run `python -m pytest`, then the real-data parity cell in `notebooks/02_features.ipynb`; the printed maximum difference must be `0.0`.
+**How to test:** run `python -m pytest`, then the real-data parity cell in `notebooks/02_features_and_parity.ipynb`; the printed maximum difference must be `0.0`.
 
 ---
 
@@ -363,10 +372,66 @@ python -m pytest tests/test_access_control.py -v
 
 ---
 
+### S1-12 Users CRUD (Admin)
+
+**Assignee:** Member B  **Labels:** `core-api`  **Branch:** `core-api/users-crud`  **Depends on:** S1-07, S1-10
+**Goal:** Admin list, create, edit, deactivate and hybrid delete of users, with search and pagination (README 5.13, 5.14). Full card: `handover/MEMBER_B_BACKEND_BRIEF.md`. Deletes the `/admin/users` stub.
+
+---
+
+### S1-13 Audit-log service (insert-only, one updatable column)
+
+**Assignee:** Member B  **Labels:** `core-api`, `db`  **Branch:** `core-api/audit-service`  **Depends on:** foundation
+**Goal:** the only code that writes `audit_logs`: one insert function, one function that updates `review_status` and nothing else, no delete. Values from `REVIEW_STATUSES` (D-2). Full card in the B brief.
+
+---
+
+### S1-14 Customer pages (submit a transaction, see your own)
+
+**Assignee:** Member C  **Labels:** `frontend`, `core-api`  **Branch:** `frontend/customer-pages`  **Depends on:** S1-08, S1-10
+**Goal:** a Customer submits a transaction (stored, "Not scored yet", D-1) and sees only their own, ownership enforced on the server. Full card in the C brief.
+
+---
+
+### S1-15 Investigation Notes CRUD
+
+**Assignee:** Member C  **Labels:** `frontend`, `core-api`  **Branch:** `frontend/notes-crud`  **Depends on:** S1-08, S1-10
+**Goal:** Analyst own notes, Admin all notes; create, edit, delete, search, pagination. Full card in the C brief.
+
+---
+
+### S1-16 Watchlist (flagged accounts) CRUD
+
+**Assignee:** Member C  **Labels:** `frontend`, `core-api`  **Branch:** `frontend/watchlist-crud`  **Depends on:** S1-08, S1-10
+**Goal:** Admin and Analyst manage flagged accounts; status from `WATCHLIST_STATUSES` (D-4); search and pagination. Full card in the C brief.
+
+---
+
+### S1-17 Internal endpoint `POST /internal/predictions`
+
+**Assignee:** Member B  **Labels:** `core-api`  **Branch:** `core-api/internal-predictions`  **Depends on:** S1-13 (start after it merges)
+**Goal:** the only door through which Flow A decisions reach the database (D-5): token-protected, writes `transactions` and `fraud_predictions` in one transaction, server-set `decision_written_at`, idempotent on `(transaction_id, model_version)`. Contract in `docs/API_CONTRACT.md` section 14; full card in the B brief.
+
+---
+
+## Decisions settled on 5 Dec 2026
+
+| # | Decision |
+|---|---|
+| D-1 | Customer-submitted transactions are stored (`source='customer_submit'`) and shown "Not scored yet"; no scoring in Sprint 1, because the stateful features need recipient history that only the replay worker holds. Revisit once Flow A runs. |
+| D-2 | `audit_logs.review_status` in `PENDING`, `CONFIRMED_FRAUD`, `FALSE_POSITIVE` (constant plus DB CHECK). |
+| D-3 | `shared/` is importable by putting the repo root on `PYTHONPATH` (locally and in Docker). |
+| D-4 | `watchlist.status` in `ACTIVE`, `UNDER_REVIEW`, `CLEARED` (constant plus DB CHECK). |
+| D-5 | Workers do not write to PostgreSQL; they post decisions to `core-api` `POST /internal/predictions`. |
+| D-6 | `inference-service` has `GET /health` and checks `X-Internal-Token`; `INTERNAL_API_TOKEN` is a required `core-api` setting. |
+
+---
+
 ## Sprint 1 is done when
 
 - All three run `docker compose up --build` and reach `/health` (S1-04).
 - You can log in as Admin, Analyst and Customer and each sees only their own pages (S1-07, S1-08, S1-10).
+- The three CRUD entities work (S1-12, S1-15, S1-16), customers can submit and view their own transactions (S1-14), and the audit service exists (S1-13).
 - The baseline model exists with a metrics table (S1-11).
 
 **Your pinned reminder:** the NEPSE data-source decision is still open. It comes up when the Flow A workers run, which is after Sprint 1.

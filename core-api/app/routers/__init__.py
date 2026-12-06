@@ -1,0 +1,15 @@
+"""Router registry.
+
+Adding a router: import it below and add ONE line to the list, keeping both in alphabetical
+order. If two PRs touch these lines, a merge conflict is expected; keep both lines.
+"""
+
+from fastapi import APIRouter
+
+from . import health
+
+
+def all_routers() -> list[APIRouter]:
+    return [
+        health.router,
+    ]
