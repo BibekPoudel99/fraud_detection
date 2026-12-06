@@ -1,6 +1,6 @@
 # API_CONTRACT.md — `inference-service` `/predict`
 
-**Status:** Draft v1.0, for review by all three members. **Owner:** Bibek. **Changes:** PR only, see section 11.
+**Status:** Draft v1.0 plus section 14 and the section 13 decisions (5 Dec 2026), for review by all three members. **Owner:** Bibek. **Changes:** PR only, see section 11.
 **Who builds against this:** workers (Flow A) and `core-api` (Flow C) as clients; Bibek as the server. Member B and Member C can build against the mock in section 10 before the real service exists.
 
 This contract fixes the shape of the one call between `core-api`/workers and `inference-service` (README 5.1). It does **not** list the model's feature names; those belong to `docs/FEATURE_SPEC.md` (not yet written) and reach this contract through `feature_schema_version` (section 2).
@@ -357,14 +357,32 @@ def predict(req: PredictRequest) -> PredictResponse:
 
 | Item | Resolved by |
 |---|---|
-| The real feature names and their order | `docs/FEATURE_SPEC.md` (next deliverable) |
+| The real feature names and their order | `docs/FEATURE_SPEC.md` (written; 12 features) |
 | Threshold values (`review`, `high_risk`) | Model training on the validation split |
 | Whether to calibrate scores | After the first metrics table |
 | Client timeout and the 500 cap | After the first latency measurements |
 
-## 13. Proposed additions not in README (your call)
+## 13. Additions (accepted by Bibek, 5 Dec 2026, decision D-6)
 
-Neither changes a locked decision, but neither was explicitly decided, so they are flagged rather than assumed.
+Neither changes a locked decision. Both are now **accepted**.
 
 1. **`GET /health`** on `inference-service`: returns 200 once the model is loaded, 503 before. Docker Compose healthchecks and `depends_on: condition: service_healthy` need something to poll. README says "`/predict` only", which I read as "only model functionality", but you may read it more strictly.
 2. **Shared secret between services:** a header such as `X-Internal-Token`, value from `.env` via `pydantic-settings`, checked by `inference-service`. The network is already internal, so this is defence in depth, and a cheap answer to "what stops another container calling `/predict`?" in the viva.
+
+## 14. `core-api` internal endpoint for Flow A (decision D-5)
+
+Workers do not write to PostgreSQL. After `/predict` returns, the Flow A consumer posts the finished decision to `core-api`, which is the only writer of `transactions` and `fraud_predictions` for the replay flow. Why: one writer keeps the append-only rule and the latency timestamp in one place, and the WebSocket push to the dashboards already lives in `core-api`.
+
+| | |
+|---|---|
+| Method / path | `POST /internal/predictions` |
+| Reachable from | Docker Compose internal network only; not routed through Nginx |
+| Auth | header `X-Internal-Token` equal to `INTERNAL_API_TOKEN` (constant-time compare). Missing or wrong: `401`. A browser session does not grant access. |
+| Success | `201` (new row) or `200` (same `(transaction_id, model_version)` already stored; nothing written). Body `{"prediction_id": int, "created": bool}`. |
+| Errors | `401` token; `409` `model_version` not in `model_versions`; `422` invalid body (extra fields forbidden, so an `isFraud` field is rejected). |
+
+Body fields: `transaction` (`transaction_id`, `step`, `type`, `amount`, `name_orig`, `oldbalance_org`, `newbalance_orig`, `name_dest`, `oldbalance_dest`, `newbalance_dest`), `features` (name to number), `model_version`, `feature_schema_version`, `fraud_probability`, `risk_tier`, `threshold_review`, `threshold_high_risk`, `inference_ms`, `event_ingested_at` (ISO 8601 with timezone). `source` is set to `replay` by the server. `decision_written_at` is set by the server clock at insert, so the end-to-end latency is `decision_written_at - event_ingested_at` measured against one clock for the write side.
+
+**Worker behaviour:** treat `5xx` and connection errors like the `/predict` retryable cases in section 8 (do not `XACK` until this call succeeds); `401`, `409`, `422` go to the dead-letter stream. Because the call is idempotent, retries are safe.
+
+**Flow C** (batch upload) is written by `core-api` itself and does not use this endpoint.

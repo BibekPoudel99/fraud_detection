@@ -2,7 +2,7 @@
 
 *Bibek leads. Tasks are handed out as GitHub Issues; nobody starts a piece of work that isn't an issue. No fixed calendar dates yet — work is ordered by dependency, and dates get attached when the sprint board is created.*
 
-*Last updated: 2 Nov 2026 — added Sprint 1 task 11 and the pointer to the ready-to-paste issue cards.*
+*Last updated: 5 Dec 2026 — core-api skeleton and models built by Bibek as `core-api/foundation`; B and C work from the two handover briefs; cards S1-12 to S1-17 added; decisions D-1 to D-6 settled.*
 
 Names below: **Bibek (Lead)**, **Member B**, **Member C** — replace B and C with real names once you decide who is stronger at what.
 
@@ -14,8 +14,8 @@ The split follows the architecture's own seams (see CONTRIBUTING.md), so people 
 
 | Owner | Area | What they own |
 |---|---|---|
-| **Bibek (Lead)** | ML, ETL, infrastructure | `notebooks/`, `shared/`, `inference-service/`, `workers/`, Dockerfiles, `docker-compose.yml`, `nginx.conf`, pinned `requirements.txt`, latency logging |
-| **Member B** | Backend and security | `core-api/` skeleton, DB models + Alembic (schema owner), auth + sessions, RBAC, Users CRUD, audit-log writer, access-control tests |
+| **Bibek (Lead)** | ML, ETL, infrastructure, and the `core-api` foundation | `notebooks/`, `shared/`, `inference-service/`, `workers/`, Dockerfiles, `docker-compose.yml`, `nginx.conf`, pinned `requirements.txt`, latency logging; the foundation PR (skeleton, models, `require_role`, pagination, test fixtures) |
+| **Member B** | Backend and security | schema owner (reviews the foundation models, generates the first Alembic migration, owns later schema changes), auth + sessions, access-control tests, Users CRUD, audit-log service, internal predictions endpoint |
 | **Member C** | Features and frontend | Jinja2 layout and CSS, login pages, customer pages, Notes CRUD, Watchlist CRUD, then dashboards, WebSocket live view, CSV upload UI, export |
 
 ### Bibek — full list
@@ -47,29 +47,37 @@ The split follows the architecture's own seams (see CONTRIBUTING.md), so people 
 5. Watchlist / Flagged Accounts CRUD (Admin and Analyst) with search and pagination
 6. Later: prediction log listing with filters, analyst review UI, WebSocket live view, CSV upload UI (Flow C), CSV/Excel export and printable report
 
+**Handover (5 Dec 2026):** B and C each work from one brief file (`handover/MEMBER_B_BACKEND_BRIEF.md`, `handover/MEMBER_C_FRONTEND_BRIEF.md`) pasted into their own Claude chat. The two briefs share an identical interface contract (section 3), so neither waits for the other. Their cards are S1-07, S1-10, S1-12, S1-13, S1-17 (B) and S1-03, S1-08, S1-14, S1-15, S1-16 (C).
+
 **Dependency:** C works against mock data and mock templates until B's models and auth merge. B and C both need `docs/API_CONTRACT.md` before they touch anything that calls `inference-service`.
 
 ---
 
 ## 2. Sprint 1 — in order
 
-Ready-to-paste issue cards for tasks 1–11 (plus a team tooling checklist) are in `docs/SPRINT1_ISSUES.md`.
+Ready-to-paste issue cards for tasks 1–17 (plus a team tooling checklist) are in `docs/SPRINT1_ISSUES.md`.
 
 | # | Task | Owner | Blocked by |
 |---|---|---|---|
 | 1 | `docs/API_CONTRACT.md` (`/predict` schema) | Bibek | — |
-| 2 | `core-api` skeleton, config, async DB session | B | — |
+| 2 | `core-api` skeleton, config, async DB session | Bibek (foundation PR; B reviews) | — |
 | 3 | Jinja2 base layout, CSS, nav, disclaimer banner | C | — |
 | 4 | Dockerfiles + compose runs `postgres`, `redis`, `core-api` | Bibek | 2 (needs an app to build) |
-| 5 | SQLAlchemy models + first Alembic migration + ER diagram | B | 2 |
+| 5 | SQLAlchemy models + ER diagram (Bibek, foundation PR); first Alembic migration (B) | Bibek / B | 2 |
 | 6 | EDA + four-way split notebook | Bibek | — |
 | 7 | Auth: login/logout, sessions, bcrypt | B | 5 |
 | 8 | Login pages | C | 3 (can mock until 7 merges) |
 | 9 | `docs/FEATURE_SPEC.md` + shared feature function | Bibek | 6 |
 | 10 | `require_role` + ownership checks + access tests | B | 7 |
 | 11 | Baseline Logistic Regression + rule baselines R1–R3, metrics table | Bibek | 9 |
+| 12 | Users CRUD (Admin) | B | 7, 10 |
+| 13 | Audit-log service | B | foundation |
+| 14 | Customer pages (submit, view own) | C | 8, 10 |
+| 15 | Investigation Notes CRUD | C | 8, 10 |
+| 16 | Watchlist CRUD | C | 8, 10 |
+| 17 | Internal endpoint `POST /internal/predictions` | B | 13 |
 
-Sprint 1 is done when: all three can run `docker-compose up`, log in as each role, and see role-appropriate pages; the baseline model exists with a metrics table (task 11).
+Sprint 1 is done when: all three can run `docker compose up`, log in as each role, and see role-appropriate pages; the three CRUD entities work; the baseline model exists with a metrics table (task 11).
 
 ---
 

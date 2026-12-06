@@ -250,6 +250,12 @@ Per spec Section 5.5: every screen displaying a fraud prediction (Analyst dashbo
 
 **Bias statement, sharpened beyond "synthetic, not Nepalese":** PaySim's underlying simulation is modeled on mobile-money behavioral patterns from an African market context — meaning transaction timing norms, typical amount distributions, and velocity baselines may not transfer even qualitatively to Nepali usage patterns, independent of the synthetic-vs-real distinction alone. This more specific framing is used in Section 10.
 
+### 5.18 Service-to-service calls and who writes what
+
+- **Workers never write to PostgreSQL.** The Flow A consumer calls `inference-service` `/predict`, then posts the decision to `core-api` at `POST /internal/predictions` (contract: `docs/API_CONTRACT.md` section 14). `core-api` is the single writer of `transactions` and `fraud_predictions`, stamps `decision_written_at` with its own clock, and pushes the WebSocket update. *Why:* one place enforces the append-only rule and the latency timestamp; the alternative (workers importing the ORM models) would duplicate that logic in a second process.
+- **Internal calls carry a shared secret** (`X-Internal-Token`, from `.env`), on top of the Docker-internal network. `inference-service` also exposes `GET /health` for Compose healthchecks.
+- **Customer-submitted transactions** are stored and shown as "Not scored yet" in Sprint 1: the stateful features need the recipient account's inbound history, which only the replay worker's state holds, and scoring with empty history would not be comparable to Flow A. Revisit once Flow A runs.
+
 ---
 
 ## 6. Local Development Utility: Parquet Caching for PaySim
