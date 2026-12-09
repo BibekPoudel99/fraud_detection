@@ -1,6 +1,6 @@
 # FEATURE_SPEC.md — features, shared function, and state handling
 
-**Status:** Draft 0.2, updated 6 Nov 2026 after the S1-09 real-data parity run (all gates passed in two runs with an identical features hash; freeze to `1.0.0` pending, see section 9). **Owner:** Bibek. **Feature schema version:** `0.2.0` (becomes `1.0.0` at the freeze step in section 9).
+**Status:** Schema frozen at `1.0.0` (reported done by Bibek, 6 Dec 2026), after the S1-09 real-data parity run (all gates passed in two runs with an identical features hash). **Owner:** Bibek. **Feature schema version:** `1.0.0` (was `0.2.0` before the label-only freeze in section 9).
 **Feeds:** `docs/API_CONTRACT.md` (feature names and `feature_schema_version`), the EDA/split notebook, the model-training notebook, the Flow A fraud consumer, and Flow C batch scoring.
 
 **Read this first.** The gates in section 7 were pre-registered (keep/drop rule fixed before the numbers were seen) and have now been run on the real data (results in section 9). **Gate G2 failed**, so the four origin-side "transfer-then-cash-out" features were dropped and the schema went from 0.1.0 (16 features) to 0.2.0 (12 features). Everything else survived. The real-data parity run (S1-09, section 6.2) has since passed: on the real replay pool the primed stream features equal the batch features exactly.
@@ -39,7 +39,7 @@ PaySim has 11 columns. Descriptions are from the dataset documentation as reprod
 | `isFraud` | Transactions made by the simulation's fraudulent agents, which "take control of customer accounts" | **Label only.** Not in `TransactionEvent`, not in the state, never in a request. | Label leakage guard (D2). |
 | `isFlaggedFraud` | Flags an "illegal attempt": a single transfer above 200,000 | **Excluded from features.** Used as rule baseline **R1** in the model comparison (section 6.1). | It is the simulator's own business rule over `amount`, so as a feature it is redundant at best and a leak of simulator logic at worst. |
 
-## 3. Feature catalogue (12 features, schema 0.2.0)
+## 3. Feature catalogue (12 features, schema 1.0.0)
 
 Constants (single frozen config, a change bumps the schema version): `window_steps = 24`, `ratio_clip = 10.0`. Both are **starting values** to confirm in EDA. "Window" means events with `current_step − credit_step < 24`, so same-step earlier events count.
 Helpers: `log1p_nn(x) = log(1 + max(x, 0))`; `signed_log1p(x) = sign(x) · log(1 + abs(x))`; `ratio(a, b) = min(a / b, ratio_clip)` if `b > 0`, else `0`.
@@ -84,7 +84,7 @@ The five red flags below are the ones listed in README section 2 (from the verif
 ### Signatures (`shared/features/core.py`, full code in Appendix A)
 
 ```python
-FEATURE_SCHEMA_VERSION: str                 # "0.2.0"
+FEATURE_SCHEMA_VERSION: str                 # "1.0.0"
 FEATURE_NAMES: tuple[str, ...]              # fixed order; equals the model artifact's feature_names
 SCORED_TYPES = {"TRANSFER", "CASH_OUT"}
 
@@ -289,7 +289,7 @@ Run these first in the EDA notebook. Record the numbers in this file (section 9)
 
 ## 9. Change policy and freeze
 
-- **Freeze:** gates G1 to G7 are run and recorded below, and the real-data parity run (S1-09, section 6.2) has passed twice with an identical features hash. The version becomes `1.0.0` at the freeze step below. Until then the schema is `0.x` and the API contract's `1.0.0` examples are illustrative.
+- **Freeze:** gates G1 to G7 are run and recorded below, and the real-data parity run (S1-09, section 6.2) has passed twice with an identical features hash. The version became `1.0.0` at the freeze step below (done, 6 Dec 2026).
 - **Any** change to `FEATURE_NAMES`, a formula, `window_steps` or `ratio_clip` bumps `FEATURE_SCHEMA_VERSION`: MAJOR for a removed/renamed/redefined feature, MINOR for an added one, PATCH for no change in output (refactor only). The model artifact stores the version; `/predict` returns 409 on a mismatch (`API_CONTRACT.md`).
 - Changes go through a PR that updates this file and `shared/features/` together.
 
@@ -306,7 +306,7 @@ Run these first in the EDA notebook. Record the numbers in this file (section 9)
 | G7 | 16 flagged rows in total; R1 on train: TP 3, FP 0, FN 3,630 | R1 is expected to be near-useless as a detector (documented rule and observed behaviour do not match). Report it as is. |
 | S1-09 (6 Nov 2026, `notebooks/02_features_and_parity.ipynb`, two runs) | F1 to F8 all PASS: primed replay features equal batch features exactly (max abs diff `0.0`, 133,794 rows); prefix property holds; trusted path equals validated path; cache reads back identical; the cold-start control differs on 55,474 rows. Features hash `5f102f58ba3618731f95a07f6834a068e618736a9f274e26ef52156ca83adea9` in both runs. | Schema may be frozen at `1.0.0` (below). Details and caveats: section 6.2. |
 
-**Freezing at 1.0.0 (remaining steps).** The move from `0.2.0` to `1.0.0` changes **no feature output**, so it is a declared promotion ("parity verified on real data"), not a MAJOR/MINOR/PATCH change under the rules above. The proof is the hash: the `1.0.0` run must reproduce `5f102f58ba3618731f95a07f6834a068e618736a9f274e26ef52156ca83adea9` exactly. If it does not, something other than the label changed; stop and find it.
+**Freezing at 1.0.0 (done 6 Dec 2026; steps kept as the record).** The move from `0.2.0` to `1.0.0` changes **no feature output**, so it is a declared promotion ("parity verified on real data"), not a MAJOR/MINOR/PATCH change under the rules above. The proof is the hash: the `1.0.0` run must reproduce `5f102f58ba3618731f95a07f6834a068e618736a9f274e26ef52156ca83adea9` exactly. If it does not, something other than the label changed; stop and find it.
 
 1. After a teammate has reviewed the S1-09 PR, set `FEATURE_SCHEMA_VERSION = "1.0.0"` in `shared/features/core.py` (and the comment on that line).
 2. Search for every other mention instead of trusting a list:
@@ -332,7 +332,7 @@ Run these first in the EDA notebook. Record the numbers in this file (section 9)
 6. **Base rates differ per split** (G6). Every reported metric states the prevalence of the split it was computed on.
 
 **Resolved (6 Nov 2026), after the S1-09 run:**
-7. **Parity on real data holds.** Primed replay features equal the batch features exactly (section 6.2); the result reproduced in a second run (same hash). Not yet frozen: the `1.0.0` step is in section 9.
+7. **Parity on real data holds.** Primed replay features equal the batch features exactly (section 6.2); the result reproduced in a second run (same hash). Frozen afterwards, see section 9.
 8. **Memory and speed measured** (section 6.2). The first-1M memory figure is not usable; the full-pass figures are.
 
 **Still open:**
@@ -373,7 +373,7 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
-FEATURE_SCHEMA_VERSION = "0.2.0"  # draft; becomes 1.0.0 after the real-data parity run (S1-09)
+FEATURE_SCHEMA_VERSION = "1.0.0"  # frozen after the real-data parity run (S1-09)
 
 
 @dataclass(frozen=True)

@@ -2,7 +2,7 @@
 
 *Purpose: give a fresh conversation everything it needs to continue this project without re-explaining background. Paste this file's contents (or upload it alongside README.md and data_loader.py) at the start of a new chat.*
 
-*Last updated: 5 Dec 2026 (S1-09 run on the real data, all gates PASS twice; `core-api` foundation built; decisions D-1 to D-6 settled; handover briefs written for Members B and C). Earlier: 5 Nov 2026 (EDA run; gate G2 failed, so features 11 to 14 were dropped and the schema is 0.2.0; detection-scope wording changed with Bibek's approval).*
+*Last updated: 6 Dec 2026 (feature schema frozen at 1.0.0; `core-api` foundation merged and run: 17 tests pass, first migration applied; issues for Members B and C being created from the handover briefs). Earlier: 5 Dec 2026 (decisions D-1 to D-6); 5 Nov 2026 (EDA run; gate G2 failed, features 11 to 14 dropped; detection-scope wording changed with Bibek's approval).*
 
 ---
 
@@ -25,10 +25,10 @@ Bibek, a BIT (Bachelor of Information Technology) student at **Himalayan Whiteho
 2. **`data_loader.py`** — standalone, working Python utility implementing Parquet caching for the PaySim CSV (reads CSV once, caches as Parquet, loads from cache on subsequent runs). Syntax-verified. Ready to drop into the repo as-is; imported via `from data_loader import load_paysim`.
 3. **`project-comparison-verified.md`** — historical document from the domain-selection stage (Fraud Detection vs. Agriculture). Superseded by README.md for anything it contradicts; useful only for the reasoning trail behind why fraud detection was chosen.
 4. **`docs/API_CONTRACT.md`** — the `/predict` request/response contract between `core-api`/workers and `inference-service` (named feature object, `feature_schema_version` check, tier thresholds returned by the service, error and retry rules, mock server for Members B and C). Draft v1.0, pending review.
-5. **`docs/FEATURE_SPEC.md`** — column-by-column feature spec, 12 features (schema 0.2.0; four origin-side chain features dropped after gate G2), FIU-Nepal red-flag mapping (only one of five partly representable), the single shared feature function (`compute_features` / `update_dest_state`), state and priming rules, seven EDA gates with pre-registered decision rules, rule baselines R1–R3. Draft 0.2 (schema `0.2.0`; real-data run S1-09 passed gates F1 to F8 twice with identical features SHA-256 `5f102f58...ea9`, parity max abs difference exactly 0.0; freeze to `1.0.0` is a separate label-only PR). Gate results G1 to G7 in section 9, S1-09 results in section 6.2.
+5. **`docs/FEATURE_SPEC.md`** — column-by-column feature spec, 12 features (schema 1.0.0, frozen; four origin-side chain features dropped after gate G2 in 0.2.0), FIU-Nepal red-flag mapping (only one of five partly representable), the single shared feature function (`compute_features` / `update_dest_state`), state and priming rules, seven EDA gates with pre-registered decision rules, rule baselines R1–R3. Schema **frozen at `1.0.0`** (12 features; label-only promotion after the real-data run S1-09 passed gates F1 to F8 twice with identical features SHA-256 `5f102f58...ea9`, parity max abs difference exactly 0.0). Any later change to feature names, a formula, `window_steps` or `ratio_clip` bumps the version. Gate results G1 to G7 in section 9, S1-09 results in section 6.2.
 6. **`docs/SPRINT1_ISSUES.md`** — 18 ready-to-paste GitHub issue cards (S1-00 to S1-17).
 7. **Shared code bundle** (`shared/schemas/predict.py`, `shared/features/`, `tools/mock_inference.py`, `tests/`) — written to accompany the two specs; 29 tests pass on synthetic data; the mock-server test has not been run yet. Lands in the repo via issue S1-01.
-8. **`core-api/` foundation** (`core-api/foundation` branch, zip `core-api-foundation.zip`): app factory, settings, async DB, nine models with CHECK constraints, Alembic environment, `require_role`, pagination, test fixtures, seed script, `docs/ER_DIAGRAM.md`. Written but **not yet run on a second machine**; unpinned requirements on purpose until `pip freeze` on a working install.
+8. **`core-api/` foundation** (`core-api/foundation` branch, zip `core-api-foundation.zip`): app factory, settings, async DB, nine models with CHECK constraints, Alembic environment, `require_role`, pagination, test fixtures, seed script, `docs/ER_DIAGRAM.md`. **Merged to `main` (6 Dec 2026)**; 17 tests pass on Bibek's machine (Windows, Python 3.11.5, Postgres via compose on host port 5433), first Alembic migration generated and applied, seed script works. Not yet run on a second machine (Member B's first check).
 9. **`handover/MEMBER_B_BACKEND_BRIEF.md` and `handover/MEMBER_C_FRONTEND_BRIEF.md`** — one file per member, pasted into their own Claude chat; identical interface contract in section 3.
 
 ## Literature — verification status (all confirmed real, do not re-litigate)
@@ -112,13 +112,14 @@ Includes: the verified NRB Regulatory Sandbox pathway (guidelines effective 14 M
 - [x] Session mechanism corrected in README 5.2 (2 Nov 2026)
 - [x] S1-09 run on the real data (5 Nov 2026): gates F1 to F8 PASS twice, parity max abs difference 0.0, features hash identical across runs.
 - [x] `core-api` foundation, ER diagram and decisions D-1 to D-6 (5 Dec 2026); handover briefs for B and C written.
+- [x] `core-api` foundation merged and run locally; first migration applied; feature schema frozen at `1.0.0` (6 Dec 2026).
 - [x] EDA notebook built and run on the real data (5 Nov 2026): G1 to G7 recorded, split saved. **G2 failed: features 11 to 14 dropped, schema 0.2.0.** Finding: base rates differ strongly between splits (replay pool 2.07%); R1 fires on only 16 rows.
 
 **Not yet done — next steps, roughly in order:**
 1. **NEPSE data source decision** — see the pinned section below. Non-blocking for Flow A.
 2. Merge the contracts and shared code (issue S1-01); run `tests/test_mock_inference.py` on a real machine (never run yet).
-3. Review and run the `core-api` foundation on a second machine (Member B), generate the first Alembic migration, pin requirements. Models and ER diagram exist (S1-05 delivered by Bibek).
-4. **Next: freeze `feature_schema_version` at `1.0.0`** (branch `ml/freeze-1.0.0`; hash must stay `5f102f58...ea9`), then S1-11. Open from S1-09: repeat the parity test against the real Redis store and measure its memory.
+3. Member B runs the merged `core-api` foundation on a second machine; create the GitHub issues for B and C from the briefs (S1-07, 10, 12, 13, 17 for B; S1-03, 08, 14, 15, 16 for C).
+4. **Next for Bibek: S1-11** (baseline Logistic Regression + rule baselines, with and without the balance-consistency group), **S1-04** (Dockerfiles + compose, with `DATABASE_URL` overridden for in-container use and the Postgres password read from `.env`), then `inference-service` and the Flow A workers. Open from S1-09: repeat the parity test against the real Redis store and measure its memory.
 5. Model training notebook: baseline + Random Forest + XGBoost on PaySim, with the four-way split, imbalance handling per model, rule baselines R1–R3, with-and-without the balance-consistency feature group, and the full evaluation-metrics table (baseline part is S1-11).
 6. `inference-service` FastAPI app: load trained model artifact, `/predict` endpoint, Pydantic request/response schemas (`shared/schemas/predict.py`).
 7. `core-api` FastAPI app: auth (session + Redis), RBAC, CRUD entities, dashboards (Jinja2), file upload (Flow C), WebSocket push endpoint.

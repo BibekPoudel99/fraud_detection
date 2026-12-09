@@ -21,6 +21,7 @@ data/
 *.pkl
 *.joblib
 !models/.gitkeep
+models/*
 
 # Notebooks checkpoints
 .ipynb_checkpoints/
