@@ -2,7 +2,7 @@
 
 *Purpose: give a fresh conversation everything it needs to continue this project without re-explaining background. Paste this file's contents (or upload it alongside README.md and data_loader.py) at the start of a new chat.*
 
-*Last updated: 6 Dec 2026 (feature schema frozen at 1.0.0; `core-api` foundation merged and run: 17 tests pass, first migration applied; issues for Members B and C being created from the handover briefs). Earlier: 5 Dec 2026 (decisions D-1 to D-6); 5 Nov 2026 (EDA run; gate G2 failed, features 11 to 14 dropped; detection-scope wording changed with Bibek's approval).*
+*Last updated: 9 Dec 2026 (S1-11 baseline models run on the real data; D-7 to D-14). Before that: 6 Dec 2026 (feature schema frozen at 1.0.0; `core-api` foundation merged and run: 17 tests pass, first migration applied; issues for Members B and C being created from the handover briefs). Earlier: 5 Dec 2026 (decisions D-1 to D-6); 5 Nov 2026 (EDA run; gate G2 failed, features 11 to 14 dropped; detection-scope wording changed with Bibek's approval).*
 
 ---
 
@@ -113,14 +113,15 @@ Includes: the verified NRB Regulatory Sandbox pathway (guidelines effective 14 M
 - [x] S1-09 run on the real data (5 Nov 2026): gates F1 to F8 PASS twice, parity max abs difference 0.0, features hash identical across runs.
 - [x] `core-api` foundation, ER diagram and decisions D-1 to D-6 (5 Dec 2026); handover briefs for B and C written.
 - [x] `core-api` foundation merged and run locally; first migration applied; feature schema frozen at `1.0.0` (6 Dec 2026).
+- [x] S1-11 run on the real data (9 Dec 2026): Logistic Regression, Random Forest and XGBoost on four feature sets (2 x 2 ablation), rules R1–R3, test split read once. Test split (base rate 0.00454): PR-AUC on all 12 features 0.9951 / 0.9999 / 1.0000; best rule F1 0.0287; the balance-consistency group matters a lot for Logistic Regression and little for the tree models; the two stateful features add nothing measurable (open question for Bibek: keep them in 1.0.0? see FEATURE_SPEC section 10). Artifacts in `models/`. Details: `docs/results/baseline_metrics.md`. Still to confirm: freeze-commit order, reproducibility rerun, interpretation pasted in, requirements pins.
 - [x] EDA notebook built and run on the real data (5 Nov 2026): G1 to G7 recorded, split saved. **G2 failed: features 11 to 14 dropped, schema 0.2.0.** Finding: base rates differ strongly between splits (replay pool 2.07%); R1 fires on only 16 rows.
 
 **Not yet done — next steps, roughly in order:**
 1. **NEPSE data source decision** — see the pinned section below. Non-blocking for Flow A.
 2. Merge the contracts and shared code (issue S1-01); run `tests/test_mock_inference.py` on a real machine (never run yet).
 3. Member B runs the merged `core-api` foundation on a second machine; create the GitHub issues for B and C from the briefs (S1-07, 10, 12, 13, 17 for B; S1-03, 08, 14, 15, 16 for C).
-4. **Next for Bibek: S1-11** (baseline Logistic Regression + rule baselines, with and without the balance-consistency group), **S1-04** (Dockerfiles + compose, with `DATABASE_URL` overridden for in-container use and the Postgres password read from `.env`), then `inference-service` and the Flow A workers. Open from S1-09: repeat the parity test against the real Redis store and measure its memory.
-5. Model training notebook: baseline + Random Forest + XGBoost on PaySim, with the four-way split, imbalance handling per model, rule baselines R1–R3, with-and-without the balance-consistency feature group, and the full evaluation-metrics table (baseline part is S1-11).
+4. **Next for Bibek:** close out S1-11 (see the Done list), then **S1-04** (Dockerfiles + compose, with `DATABASE_URL` overridden for in-container use and the Postgres password read from `.env`), then `inference-service` and the Flow A workers. Open from S1-09: repeat the parity test against the real Redis store and measure its memory.
+5. Model training notebook: baseline + Random Forest + XGBoost on PaySim, with the four-way split, imbalance handling per model, rule baselines R1–R3, with-and-without the balance-consistency feature group, and the full evaluation-metrics table (done in S1-11, widened to all three models, 9 Dec 2026; the replay pool has not been evaluated).
 6. `inference-service` FastAPI app: load trained model artifact, `/predict` endpoint, Pydantic request/response schemas (`shared/schemas/predict.py`).
 7. `core-api` FastAPI app: auth (session + Redis), RBAC, CRUD entities, dashboards (Jinja2), file upload (Flow C), WebSocket push endpoint.
 8. Streaming worker processes: PaySim replay producer, PaySim fraud-consumer, NEPSE ingestion producer, NEPSE anomaly-consumer.
@@ -153,6 +154,10 @@ Includes: the verified NRB Regulatory Sandbox pathway (guidelines effective 14 M
 - **D-4:** `watchlist.status` in `ACTIVE`, `UNDER_REVIEW`, `CLEARED` (constant + DB CHECK).
 - **D-5:** Workers do not write to PostgreSQL; they post decisions to `core-api` `POST /internal/predictions` (token-protected, server-set `decision_written_at`, idempotent). `docs/API_CONTRACT.md` section 14.
 - **D-6:** `inference-service` has `GET /health` and checks `X-Internal-Token`.
+
+## Decisions settled 7 and 9 Dec 2026 (S1-11; full text in `docs/SPRINT1_ISSUES.md`)
+
+D-7 imbalance handling; D-8 2 x 2 ablation; D-9 selection metric and small fixed grids; D-10 tier thresholds from validation; D-11 test read once, with a frozen choices file; D-12 XGBoost refit with `best_iteration + 1` trees; D-13 single-level threshold rule; D-14 model artifacts in `models/`.
 
 ## PINNED OPEN ITEM — NEPSE data source (do not let this drop)
 

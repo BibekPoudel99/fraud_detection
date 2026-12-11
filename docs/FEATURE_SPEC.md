@@ -3,7 +3,7 @@
 **Status:** Schema frozen at `1.0.0` (reported done by Bibek, 6 Dec 2026), after the S1-09 real-data parity run (all gates passed in two runs with an identical features hash). **Owner:** Bibek. **Feature schema version:** `1.0.0` (was `0.2.0` before the label-only freeze in section 9).
 **Feeds:** `docs/API_CONTRACT.md` (feature names and `feature_schema_version`), the EDA/split notebook, the model-training notebook, the Flow A fraud consumer, and Flow C batch scoring.
 
-**Read this first.** The gates in section 7 were pre-registered (keep/drop rule fixed before the numbers were seen) and have now been run on the real data (results in section 9). **Gate G2 failed**, so the four origin-side "transfer-then-cash-out" features were dropped and the schema went from 0.1.0 (16 features) to 0.2.0 (12 features). Everything else survived. The real-data parity run (S1-09, section 6.2) has since passed: on the real replay pool the primed stream features equal the batch features exactly.
+**Read this first.** The gates in section 7 were pre-registered (keep/drop rule fixed before the numbers were seen) and have now been run on the real data (results in section 9). **Gate G2 failed**, so the four origin-side "transfer-then-cash-out" features were dropped and the schema went from 0.1.0 (16 features) to 0.2.0 (12 features). Everything else survived. The real-data parity run (S1-09, section 6.2) has since passed: on the real replay pool the primed stream features equal the batch features exactly. The baseline model comparison (S1-11, 9 Dec 2026) is summarised in sections 3, 6.1 and 10; the full tables are in `docs/results/baseline_metrics.md`.
 
 ---
 
@@ -62,7 +62,7 @@ Helpers: `log1p_nn(x) = log(1 + max(x, 0))`; `signed_log1p(x) = sign(x) · log(1
 Notes:
 - **Sentinels.** None needed now: the count features use `0` for "none", and the flags are 0/1. (The dropped origin-side features had used `24` as a sentinel.)
 - **Dropped in 0.2.0 (gate G2):** `orig_inbound_transfer_count_24h`, `log_orig_inbound_transfer_sum_24h`, `steps_since_orig_last_inbound_transfer`, `amount_to_orig_inbound_sum`. See section 7 and 9.
-- **Balance-consistency group (#7 to #10) carries a simulator-artefact risk.** In a real payment system a balance mismatch would mean something different; in PaySim it may simply reflect how the simulator writes balances, and these features are known to be strongly predictive in public PaySim notebooks. **Required experiment:** every model in the comparison table is reported with and without this group, so any headline number is not inflated by a simulator quirk, and the viva answer to "does it transfer?" is evidence, not opinion.
+- **Balance-consistency group (#7 to #10) carries a simulator-artefact risk.** In a real payment system a balance mismatch would mean something different; in PaySim it may simply reflect how the simulator writes balances, and these features are known to be strongly predictive in public PaySim notebooks. **Required experiment:** every model in the comparison table is reported with and without this group, so any headline number is not inflated by a simulator quirk, and the viva answer to "does it transfer?" is evidence, not opinion. **Result (S1-11, test split, 9 Dec 2026):** PR-AUC with and without the group: Logistic Regression 0.9951 and 0.7690; Random Forest 0.9999 and 0.9997 (difference not distinguishable from 0); XGBoost 1.0000 and 0.9937. Tables, intervals and reading: `docs/results/baseline_metrics.md`.
 - **Self-transfer** (`nameOrig == nameDest`): both states are read before the update, so a transfer never sees its own credit.
 
 ## 4. FIU-Nepal red flags: what is and isn't represented
@@ -184,7 +184,7 @@ Also required, checked later: the model artifact stores the same `FEATURE_SCHEMA
 |---|---|---|
 | **R1** | `isFlaggedFraud == 1` | The simulator's own flag, used exactly as supplied. Never a model feature. Observed behaviour (G7): the flag is set on only 16 rows of 6.36M, so it is expected to have near-zero recall. |
 | **R2** | type is `TRANSFER` or `CASH_OUT`, **and** `oldbalanceOrg > 0` and `newbalanceOrig == 0` (the account is drained; equals feature `orig_drained == 1`) | Our drain hypothesis. |
-| **R3** | R2 **and** `amount > 200,000` | Drain + bulk. The 200,000 figure is borrowed from PaySim's documentation, **not tuned on our data**. Train-split exploration (3,633 fraud, 5 Nov 2026): R2 recall 0.979, precision 0.004 (TP 3,558, FP 818,744); R3 recall 0.636, precision 0.006 (TP 2,309, FP 417,409). The filter halves false positives but loses a third of the fraud. Final R1 to R3 numbers come from the test split (S1-11). |
+| **R3** | R2 **and** `amount > 200,000` | Drain + bulk. The 200,000 figure is borrowed from PaySim's documentation, **not tuned on our data**. Train-split exploration (3,633 fraud, 5 Nov 2026): R2 recall 0.979, precision 0.004 (TP 3,558, FP 818,744); R3 recall 0.636, precision 0.006 (TP 2,309, FP 417,409). The filter halves false positives but loses a third of the fraud. Test split (S1-11, 9 Dec 2026; 274,283 scored rows, 1,246 fraud, base rate 0.00454): R1 TP 3, FP 0, FN 1,243; R2 TP 1,207, FP 115,728, FN 39 (recall 0.9687, precision 0.0103); R3 TP 821, FP 55,047, FN 425 (recall 0.6589, precision 0.0147). Rule 4 below was not triggered: the best rule's F1 is 0.0287. |
 
 Rules for using them:
 1. All three are fixed here, before the test split is read. Nothing is tuned on the test split.
@@ -202,7 +202,7 @@ Rules for using them:
 4. Comparison with the batch features for the same rows, exact equality required.
 5. Control: the same stream from an empty store.
 
-The numbers below come from `docs/results/s1_09_feature_run.json` (the second run overwrote the first; the first run's figures are from its own JSON report).
+The two runs above are the 6 Nov 2026 runs (schema `0.2.0`); their figures come from their own reports. The committed `docs/results/s1_09_feature_run.json` was overwritten later by the freeze re-run (5 Dec 2026, schema `1.0.0`), described next, so its cost figures are those of the third run, not of run 1 or run 2.
 
 **Gate results (both runs):**
 
@@ -218,7 +218,7 @@ The numbers below come from `docs/results/s1_09_feature_run.json` (the second ru
 | F7 | PASS | 133,794 scored replay rows; max abs diff `0.0`; bitwise equal; 50,325 accounts primed. |
 | F8 | PASS | Cold start differs on 55,474 of 133,794 rows. |
 
-**Reproducibility.** The SHA-256 of the feature table (index and values) was `5f102f58ba3618731f95a07f6834a068e618736a9f274e26ef52156ca83adea9` in both runs.
+**Reproducibility.** The SHA-256 of the feature table (index and values) was `5f102f58ba3618731f95a07f6834a068e618736a9f274e26ef52156ca83adea9` in both 6 Nov runs and in the freeze re-run of 5 Dec 2026.
 
 **Parity detail:**
 
@@ -238,10 +238,19 @@ The numbers below come from `docs/results/s1_09_feature_run.json` (the second ru
 | First 1M rows | 1,000,000 | 445,100 | 8.8 / 8.2 | 113,834 / 122,670 | 1,953 / 1,950 | 1,953 / 1,950 | not measurable (see below) | 38,876 |
 | Full pass | 6,362,620 | 2,770,409 | 56.9 / 79.7 | 111,766 / 79,875 | 1,335 / 1,332 | 3,071 / 3,047 | 1,736 / 1,715 | 237,006 |
 
+**Freeze re-run (5 Dec 2026, 08:14 UTC, schema `1.0.0`; the run the committed JSON holds).** All gates passed with the same features hash and the same parity figures (50,325 primed accounts, 119,253 replay recipients, 55,474 cold-start rows differing, maximum absolute difference `0.0`). Cost:
+
+| Pass | Rows | Scored rows | Seconds | Rows per second | RSS before (MB) | Peak RSS sampled (MB) | Extra memory (MB) | Lifetime peak RSS (MB) | State accounts |
+|---|---|---|---|---|---|---|---|---|---|
+| First 1M rows | 1,000,000 | 445,100 | 17.4 | 57,324 | 1,924 | 1,947 | 24 (not usable, see below) | 1,982 | 38,876 |
+| Full pass | 6,362,620 | 2,770,409 | 99.6 | 63,854 | 1,318 | 3,054 | 1,736 | 3,099 | 237,006 |
+
+The full pass took 56.9 s, 79.7 s and 99.6 s in the three runs on one machine. (An earlier version of this section gave only the first two runs and described the committed JSON as the second run; the JSON holds this third run, so the figures could not be reconciled until this table was added.)
+
 **Reading the numbers (state this in the report).**
-- **Speed:** the same computation took 57 s in one run and 80 s in the other on the same machine, so quote a range (about 80,000 to 112,000 rows per second, one to one and a half minutes for the full pass), not a single figure.
-- **Memory:** the full pass peaked at about 3.05 to 3.07 GB of process memory, of which about 1.3 GB was already there (the loaded nine-column frame); the pass itself needed about 1.7 GB. What that 1.7 GB is made of was not profiled. The lifetime peak the operating system reported (3,113 and 3,116 MB) agrees with the sampled peak.
-- **The 1M memory figure is not usable.** Both runs show 0 MB of extra memory for the first 1M rows. The process already held freed memory from loading the data and reused it, so the figure does not measure the pass. Use the full-pass figures for capacity; use the 1M run only for speed.
+- **Speed:** the same computation took 57 s, 80 s and 100 s in three runs on the same machine, so quote a range (about 64,000 to 112,000 rows per second, roughly 1 to 1.7 minutes for the full pass), not a single figure.
+- **Memory:** the full pass peaked at about 3.05 to 3.07 GB of process memory, of which about 1.3 GB was already there (the loaded nine-column frame); the pass itself needed about 1.7 GB. What that 1.7 GB is made of was not profiled. The lifetime peak the operating system reported (3,113, 3,116 and 3,099 MB in the three runs) agrees with the sampled peak.
+- **The 1M memory figure is not usable.** The first two runs show 0 MB of extra memory for the first 1M rows (the freeze re-run shows 24 MB). The process already held freed memory from loading the data and reused it, so the figure does not measure the pass. Use the full-pass figures for capacity; use the 1M run only for speed.
 - **Live memory is a different quantity.** In the Flow A worker the state lives in Redis, not in process memory. The store held 237,006 accounts after the full pass; the Redis memory for that was not measured and must be measured when the worker exists. Do not quote the process figure for it.
 - **What the cold-start control shows.** Pre-boundary history matters mostly through the lifetime flag (`dest_has_prior_inbound_transfer`, 55,474 rows). The 24-step window reaches across the boundary for only 24 rows, because it can only touch rows within about 24 steps of the boundary. So the window logic *across the boundary* was exercised on real data by only 24 rows, and its 23-versus-24-step behaviour rests mainly on unit test 2. The control says nothing about how often the count feature is non-zero overall; that distribution has not been looked at yet (section 10, open items).
 
@@ -335,10 +344,30 @@ Run these first in the EDA notebook. Record the numbers in this file (section 9)
 7. **Parity on real data holds.** Primed replay features equal the batch features exactly (section 6.2); the result reproduced in a second run (same hash). Frozen afterwards, see section 9.
 8. **Memory and speed measured** (section 6.2). The first-1M memory figure is not usable; the full-pass figures are.
 
+**Resolved (9 Dec 2026), after the S1-11 full run (`notebooks/03_baseline_models.ipynb`; results in `docs/results/baseline_metrics.md`):**
+9. **Distribution of the two stateful features on the train split** (1,938,484 scored rows, 3,633 fraud; train only, labels used descriptively):
+
+| dest_inbound_transfer_count_24h | rows | share of rows | fraud | fraud rate |
+|---|---|---|---|---|
+| 0 | 1,542,008 | 0.79547 | 3,419 | 0.00222 |
+| 1 | 285,392 | 0.14722 | 152 | 0.00053 |
+| 2 | 66,134 | 0.03412 | 38 | 0.00057 |
+| 3-4 | 33,089 | 0.01707 | 17 | 0.00051 |
+| 5-9 | 10,525 | 0.00543 | 7 | 0.00067 |
+| 10+ | 1,336 | 0.00069 | 0 | 0.00000 |
+
+| dest_has_prior_inbound_transfer | rows | share of rows | fraud | fraud rate |
+|---|---|---|---|---|
+| 0 | 1,048,045 | 0.54065 | 3,070 | 0.00293 |
+| 1 | 890,439 | 0.45935 | 563 | 0.00063 |
+
+   Reading: 94.1% of train frauds (3,419 of 3,633) have a count of 0, against 79.5% of all scored rows, and 20.5% of scored rows have a non-zero count. The feature behaves as "the recipient is new", not as a fan-in (mule recipient) signal: the fraud rate is lower at every count of 1 or more, and none of the 1,336 rows with a count of 10 or more is fraud.
+10. **Ablation result.** With the two stateful features removed, test PR-AUC is unchanged within the bootstrap intervals for all three models (all12 minus no_stateful: Logistic Regression -0.0001, Random Forest -0.0000, XGBoost -0.0000). Every cell is at or near the PR-AUC ceiling, so this is no evidence of benefit, not evidence of no benefit. The schema stays at `1.0.0`.
+11. **`PROJECT_CONTEXT.md` wording** on why the replay pool is separate from Test is reconciled (checked by reading the file on 9 Dec 2026: it now says both pipelines use the same shared function and that primed replay features equal the batch features exactly).
+
 **Still open:**
 - Repeat the parity test against the real Redis-backed store once it exists, and measure the Redis memory for the account state. A failure there is a store bug, not a schema change.
-- Look at the distribution of `dest_inbound_transfer_count_24h` (and of `dest_has_prior_inbound_transfer`) on the **train** split, and include both in the ablation of the model comparison. The S1-09 control shows the window logic crossed the replay boundary for only 24 rows; it says nothing about how often the count is non-zero.
-- `PROJECT_CONTEXT.md` says the replay pool is separate from Test because the two pipelines "compute features differently: online Redis state vs. batch dataframe". With D1 and D6 they compute them identically, and the two were reconciled exactly on the real replay pool (section 6.2). The split stays as locked; only that justification needs rewording.
+- **Question for Bibek, not reopened here:** do the two stateful features stay in schema 1.0.0, given item 10? Removing them would be a MAJOR bump (2.0.0) with changes to the contract, the artifacts and the notebooks, and would remove the recipient-state requirement of Flow A (and with it the reason customer-submitted transactions cannot be scored, D-1). Against removing them: the evidence is at the PR-AUC ceiling on synthetic data, the replay pool (base rate 0.02066) has not been evaluated, and the stateful design is part of what the platform demonstrates. Nothing changes unless Bibek reopens it.
 
 ## Sources
 
