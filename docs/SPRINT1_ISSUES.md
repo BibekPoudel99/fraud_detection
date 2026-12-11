@@ -31,10 +31,12 @@ S1-08 (C) --> S1-14 customer pages, S1-15 notes CRUD, S1-16 watchlist CRUD (C)
 Start in parallel on day one: S1-00, S1-01, S1-02, S1-03, S1-06.
 
 **Status update, 5 Dec 2026.**
-- **S1-02 and S1-05 were built by Bibek** as one foundation PR (`core-api/foundation`: app factory, settings, async DB, nine models, Alembic environment, `require_role`, pagination, test fixtures, `docs/ER_DIAGRAM.md`), because they blocked everything else. Member B reviews it and runs its tests on their own machine; B's first card is then S1-07. The foundation has not yet been run on a second machine, so expect small fixes in that review.
-- **S1-09** is run on the real data (all gates PASS twice, identical features hash); only the freeze to `1.0.0` and the Redis-store check remain.
+- **S1-02 and S1-05 were built by Bibek** as one foundation PR (merged 6 Dec 2026; 17 tests pass on Bibek's machine, first migration `d2cfbf62d434` generated and applied, seed script run) (`core-api/foundation`: app factory, settings, async DB, nine models, Alembic environment, `require_role`, pagination, test fixtures, `docs/ER_DIAGRAM.md`), because they blocked everything else. Member B's first card is S1-07. Not yet run on a second machine.
+- **S1-09** is run on the real data (all gates PASS twice, identical features hash) and the schema is **frozen at `1.0.0`** (reported done by Bibek, 6 Dec 2026); only the Redis-store check remains.
+- **S1-11** (widened 7 Dec 2026 to three models plus the 2 x 2 ablation): `notebooks/03_baseline_models.ipynb` was run on the real data by Bibek (smoke test, then the full profile on 9 Dec 2026: 12 models, test split read once). Results: `docs/results/baseline_metrics.md`. Closed out 11 Dec 2026 (Bibek reports the commit done): the freeze commit `96ed3a3` (9 Dec, 18:02 +0545) precedes the results; the reproducibility rerun was identical at 1e-6 (it reused the saved fits, so it does not test retraining); the interpretation and the `requirements.txt` pins were added. Model artifacts go to the repository root `models/` (Bibek's choice, 9 Dec 2026), not `data/models/`. Design decisions D-7 to D-14 below.
+- **Issues S1-03, 07, 08, 10, 12 to 17** are being created on GitHub from the briefs (6 Dec 2026); titles are the card ID plus the card name.
 - **Cards S1-12 to S1-17** are new. Their full text (goal, criteria, files, dependencies, how to test) is in `handover/MEMBER_B_BACKEND_BRIEF.md` and `handover/MEMBER_C_FRONTEND_BRIEF.md`; the summaries below are for the board.
-- **Decisions D-1 to D-6** are settled (see the end of this file).
+- **Decisions D-1 to D-6** are settled (see the end of this file); **D-7 to D-12** were added 7 Dec 2026 and **D-13, D-14** on 9 Dec 2026.
 
 ---
 
@@ -312,7 +314,7 @@ docker compose exec redis redis-cli keys "*"    # the session key exists after l
 - [ ] The same parity test passes against the **real Redis-backed store** once it exists (until then, against the JSON stand-in). *(Open until the Redis store exists.)*
 - [x] Gate G2 failed (5 Nov 2026): features 11 to 14 were dropped; the schema is now `0.2.0` with 12 features, already changed in `FEATURE_SPEC.md` and `shared/features/` together. Priming needs recipient accounts only.
 - [x] Gate results filled in (`docs/FEATURE_SPEC.md` 6.2, `docs/results/s1_09_feature_run.json`).
-- [ ] `FEATURE_SCHEMA_VERSION` set to `1.0.0` (separate PR `ml/freeze-1.0.0`; the hash must stay identical).
+- [x] `FEATURE_SCHEMA_VERSION` set to `1.0.0` (PR `ml/freeze-1.0.0`; the hash had to stay identical). Done, 6 Dec 2026.
 
 **Files likely touched:** `shared/features/`, `docs/FEATURE_SPEC.md`, `notebooks/02_features_and_parity.ipynb`, `tests/`.
 
@@ -348,27 +350,44 @@ python -m pytest tests/test_access_control.py -v
 
 ---
 
-### S1-11 Baseline models and the metrics table (Logistic Regression + rule baselines)
+### S1-11 Baseline models and the metrics table (Logistic Regression, Random Forest, XGBoost + rule baselines)
 
 **Assignee:** Bibek  **Labels:** `ml`  **Branch:** `ml/baseline-models`
 
-**Goal:** the first real results: a Logistic Regression baseline and the three rule baselines on the same test rows, with and without the balance-consistency feature group. (Added because TASKS.md says Sprint 1 ends with "a baseline model with a metrics table" but no Sprint 1 row produces it.)
+**Goal:** the first real results: Logistic Regression (the baseline), Random Forest and XGBoost, and the three rule baselines R1 to R3 on the same test rows, with a 2 x 2 ablation of the two open feature groups and the distribution check of the two stateful features. (Added because TASKS.md says Sprint 1 ends with "a baseline model with a metrics table" but no Sprint 1 row produces it. **Scope widened 7 Dec 2026** from "Logistic Regression + rules" at Bibek's request, so the test split is read once for all models instead of twice.)
 
 **Acceptance criteria**
-- [ ] `notebooks/03_baseline_models.ipynb` trains Logistic Regression (`class_weight='balanced'`, fixed `random_state`) on the train split only; the scaler is fitted on train only and saved inside the artifact (FEATURE_SPEC D9).
-- [ ] Hyperparameters chosen on the validation split. **The test split is evaluated once, at the end.**
-- [ ] Rule baselines R1, R2, R3 exactly as defined in `docs/FEATURE_SPEC.md` section 6.1, computed on the same test rows.
-- [ ] Results table: precision, recall, F1, PR-AUC (models only), confusion matrix; one version with all features and one **without the balance-consistency group**.
-- [ ] Every metric states its denominator (all rows vs `TRANSFER` + `CASH_OUT`) **and the fraud base rate of the split it was computed on** (rates differ strongly between splits, so PR-AUC and precision are not comparable across them).
-- [ ] R1 is reported as supplied; it fires on only 16 rows in the whole dataset, so expect near-zero recall.
-- [ ] The artifact stores: feature names in order, `feature_schema_version`, the two tier thresholds (chosen on validation), library versions, `random_state`.
-- [ ] Artifacts in `data/models/` (gitignored); the table and a short interpretation committed under `docs/results/`.
+- [ ] `notebooks/03_baseline_models.ipynb` runs top to bottom first in the `quick` profile (smoke test: 10% of train, validation plays the final split, **no test label is read**, writes only under `data/cache/baseline_quick/`), then in the `full` profile.
+- [ ] All three models train on the **train split only**, `random_state` taken from `docs/split_boundaries.json` (42). Imbalance: `class_weight='balanced'` for Logistic Regression and Random Forest, `scale_pos_weight` (legitimate / fraud in train) for XGBoost (D-7). The Logistic Regression scaler is fitted on train only and saved inside the artifact (FEATURE_SPEC D9).
+- [ ] Settings and thresholds are chosen on the **validation split only**, from small fixed grids written in the notebook's config cell before the first `full` run; selection metric is validation PR-AUC (`average_precision_score`). XGBoost's tree count comes from early stopping on validation, then the chosen setting is refit with exactly `best_iteration + 1` trees (D-9, D-12).
+- [ ] The chosen settings and thresholds are frozen to `docs/results/baseline_frozen_choices.json` and **committed before the test split is read**. The test split is read **once**, in the final-evaluation cell, which raises if the freeze file is missing or changed, or if called twice. The replay pool is never loaded.
+- [ ] Integrity checks N0 to N9 pass: schema version equals the pre-registered one; the feature cache equals a fresh pass of `shared/features` on the first 1M rows (exactly); scored-row and fraud counts per split equal `docs/split_boundaries.json`; R1 to R3 on the train split reproduce the counts recorded in `docs/FEATURE_SPEC.md` (R1 TP 3, FP 0, FN 3,630; R2 TP 3,558, FP 818,744; R3 TP 2,309, FP 417,409).
+- [ ] Rule baselines R1, R2, R3 exactly as defined in `docs/FEATURE_SPEC.md` section 6.1, on the same test rows. R1 is reported as supplied (16 rows in the whole dataset, so near-zero recall is expected).
+- [ ] **Ablation (2 x 2):** every model on four feature sets: `all12`, `no_balance` (minus the 4 balance-consistency features), `no_stateful` (minus the 2 stateful features) and `stateless6` (neither), each with its own validation-chosen setting from the same grid (D-8).
+- [ ] Results table: precision, recall, F1, PR-AUC (models only) and confusion matrix at the validation-chosen REVIEW threshold; the HIGH_RISK-threshold table; the tier table; validation-versus-test at the same thresholds; approximate bootstrap intervals for PR-AUC and for the paired differences.
+- [ ] Every metric states its denominator (scored rows = `TRANSFER` + `CASH_OUT`, with the all-rows rate alongside) **and the fraud base rate of the split it was computed on** (rates differ strongly between splits, so PR-AUC and precision are not comparable across them).
+- [ ] The distribution of `dest_inbound_transfer_count_24h` and `dest_has_prior_inbound_transfer` on the train split is reported (overall, by class, by type); this closes the open item in `docs/FEATURE_SPEC.md` section 10 once the numbers are pasted there.
+- [ ] Artifacts for the three `all12` models in `models/` at the repository root (gitignored, D-14): fitted estimator (scaler inside the pipeline), `feature_names` in order, `feature_schema_version`, `model_version` (`lr-0001`, `rf-0001`, `xgb-0001`), the two tier thresholds (D-10), hyperparameters, library versions, `random_state`, **validation metrics only**. Each artifact is reloaded and re-scored by the notebook.
+- [ ] `docs/results/baseline_metrics.json` (feeds `model_versions`), `baseline_metrics.md` and the PR-curve PNG are committed; the interpretation section of the Markdown file is written **after** the numbers are read; exact `==` pins for `scikit-learn`, `xgboost`, `joblib`, `pyarrow` go into `requirements.txt`.
 
-**Files likely touched:** `notebooks/03_baseline_models.ipynb`, `docs/results/baseline_metrics.md`, `shared/` (only if a feature bug is found, via its own PR).
+**Files likely touched:** `notebooks/03_baseline_models.ipynb`, `docs/results/baseline_frozen_choices.json`, `docs/results/baseline_metrics.json`, `docs/results/baseline_metrics.md`, `docs/results/baseline_pr_curves_test.png`, `requirements.txt`, `.gitignore` (add `models/*` and `!models/.gitkeep` if it is not already ignored), `docs/FEATURE_SPEC.md` (section 10 open item), `shared/` (only if a feature bug is found, via its own PR).
 
 **Depends on:** S1-09.
 
-**How to test:** restart and run all; the metrics table reproduces exactly (fixed seed). A teammate checks that no test-split row is used before the final evaluation cell.
+**How to test:**
+```powershell
+pip install scikit-learn xgboost pyarrow jupyter ipykernel matplotlib
+pip show xgboost scikit-learn pyarrow     # note the versions
+# 1. smoke test: leave PROFILE = "quick" in the config cell, run all cells (minutes)
+# 2. set PROFILE = "full", restart the kernel, run all cells up to the freeze cell,
+#    then: git add docs/results/baseline_frozen_choices.json; git commit
+#    then run the rest (final evaluation reads the test split once)
+# 3. reproducibility: restart, set OVERWRITE_ARTIFACTS = True, run all again:
+#    "reproducibility vs previous run" must say identical at 1e-6 (fits resume from models/_work)
+```
+A teammate checks that `read_final_split_once(` is called exactly once, that no other cell loads test rows, and that the freeze file is in the commit history before the results files. XGBoost 3.3.0's release notes (17 Jun 2026) raise its minimum Python to 3.12; on Python 3.11.5 pip installed 3.2.0 (Bibek's run, 9 Dec 2026); record the installed version.
+
+**Status (9 Dec 2026, from Bibek's run on his machine).** Done: smoke test; full profile (12 models; test split read once; the three `all12` artifacts saved). Confirmed 11 Dec 2026: the freeze file was committed first (`96ed3a3`, 9 Dec 18:02 +0545; the results were written at 18:05:41); the reproducibility rerun was identical at 1e-6 (it reused the saved fits in `models/_work/`, so it checks evaluation and artifact reload, not retraining); `xgb__no_stateful` is the only model whose recorded rule is `single_level_top`; the interpretation and the `requirements.txt` pins were added. Bibek reports the final commit done; its contents were not shown to me. Headline (test split, base rate 0.00454): PR-AUC on all 12 features is 0.9951 (Logistic Regression), 0.9999 (Random Forest), 1.0000 (XGBoost); the best rule (R3) has F1 0.0287. Ablation: the balance-consistency group matters a lot for Logistic Regression (0.9951 to 0.7690) and little for the tree models; the two stateful features add nothing measurable for any model. Environment: Python 3.11.5, numpy 2.4.6, pandas 3.0.5, scikit-learn 1.9.1, xgboost 3.2.0, joblib 1.6.0, pyarrow 25.0.1. Notes: the notebook writes `artifact_path` with Windows backslashes (normalise to `/` when filling `model_versions`); artifact sizes under 0.05 MB display as 0.0.
 
 ---
 
@@ -424,6 +443,26 @@ python -m pytest tests/test_access_control.py -v
 | D-4 | `watchlist.status` in `ACTIVE`, `UNDER_REVIEW`, `CLEARED` (constant plus DB CHECK). |
 | D-5 | Workers do not write to PostgreSQL; they post decisions to `core-api` `POST /internal/predictions`. |
 | D-6 | `inference-service` has `GET /health` and checks `X-Internal-Token`; `INTERNAL_API_TOKEN` is a required `core-api` setting. |
+
+## Decisions settled on 7 Dec 2026 (S1-11; delegated by Bibek: "do what is best"; reopen any by saying so)
+
+All values below are starting values fixed in the notebook's config cell **before** the first `full` run; a change after that is a new training run (new `model_version`).
+
+| # | Decision | Why (viva-ready) | Alternative rejected |
+|---|---|---|---|
+| D-7 | Imbalance: `class_weight='balanced'` (Logistic Regression, Random Forest), `scale_pos_weight` = legitimate / fraud in train (XGBoost). (Confirmed by Bibek 6 Dec: "your decision is okay".) | No synthetic rows and no extra dependency; one sentence explains it for all three models. Scores are not calibrated probabilities (API_CONTRACT section 6), which is why ranking and validation-chosen thresholds are used. | SMOTE: a second mechanism to defend, fitted only on train, and it changes the data the model sees. |
+| D-8 | **2 x 2 ablation:** every model on `all12`, `no_balance`, `no_stateful`, `stateless6`; each set gets the same grid and its own validation-chosen setting. Only `all12` becomes a deployable artifact. | FEATURE_SPEC requires with/without the balance-consistency group; section 10 asks to include the two stateful features. Removing one group at a time can mislead when two groups carry the same signal; the full factorial separates the cases. A smaller set cannot be deployed unchanged: `/predict` requires exactly the artifact's feature names, so it would be a schema (MAJOR) and contract change. | Three sets (all, minus balance, minus stateful): cannot tell overlap from independence. |
+| D-9 | Selection metric = validation PR-AUC (`average_precision_score`); small fixed grids (Logistic Regression `C` in 4 values; Random Forest 3 depth / leaf settings, 200 trees, `max_samples` 0.25; XGBoost `max_depth` x `min_child_weight` = 4, learning rate 0.1, up to 600 rounds, early stopping 30 on validation). | Fraud is 0.1 to 0.5% of scored rows, so accuracy is meaningless; PR-AUC needs no threshold. Validation holds about 570 frauds, so a large search would mostly fit noise. Random Forest is bounded so fit time and artifact size stay manageable. | Wide randomized search; unbounded trees. |
+| D-10 | Tier thresholds per model, chosen on validation: `review` = highest score with validation recall >= 0.95; `high_risk` = lowest score above `review` with validation precision >= 0.90 (else the validation-F1-optimal score above `review`, and the fallback is recorded). Each threshold is placed **midway** between the chosen validation score and the next lower distinct one. | Recall does not depend on the base rate (if per-class score distributions hold); precision does, so precision measured on validation reads higher on test and replay (higher base rates); both are reported. Midway placement: Random Forest scores are heavily tied and threaded summation changes their last bit (about 1e-16), which flipped tiers of boundary rows between runs in testing; midway keeps validation flags identical and removes the effect. | Thresholds equal to observed scores (unstable); a fixed 0.5. |
+| D-11 | The test split is read once: choices are frozen to `docs/results/baseline_frozen_choices.json` (SHA-256 kept in memory) and committed first; `read_final_split_once()` refuses without it and refuses a second call; the `quick` profile uses validation as its final split and never loads test labels; the replay pool is never loaded. | Makes "evaluated once at the end" a property of the code that a teammate can check by search, not a promise. | Convention only. |
+| D-12 | XGBoost: choose `n_estimators` by early stopping on validation, then refit the chosen setting with exactly `best_iteration + 1` trees and no early stopping. | The saved artifact then does not depend on early-stopping prediction behaviour in `inference-service` (the API page for this behaviour was only partly confirmed). | Saving the early-stopped model as is. |
+
+## Decisions settled on 9 Dec 2026 (S1-11, found in the first full run; reopen any by saying so)
+
+| # | Decision | Why (viva-ready) | Alternative rejected |
+|---|---|---|---|
+| D-13 | If no distinct validation score lies above a model's `review` level (at least 95% of validation frauds share the model's top score), `high_risk` is placed midway between the `review` threshold and that top score, and the rule is recorded as `single_level_top`. | Found with XGBoost `no_stateful` (1 tree, 10 distinct scores, 565 of 570 validation frauds at the top score, precision 1.0 there): D-10 assumed a higher score exists and stopped with an error. Midway placement keeps every validation flag unchanged, satisfies the contract's `review < high_risk`, and does not put a threshold on a tied score. Decided from validation behaviour only, before the freeze file was written; the test split had not been read. The REVIEW tier is then empty for that model. It affects an ablation cell, not a deployable artifact. | Stop with an error (blocks the run); a lower recall target for that one model (a per-model rule); equal thresholds (violates the contract). |
+| D-14 | Model artifacts are saved in `models/` at the repository root (gitignored: `models/*`, with `!models/.gitkeep` if the folder is tracked); `models/_work/` holds the resume files. | Bibek's choice (9 Dec 2026; the card had said `data/models/`). A top-level folder is easy to find and to mount into `inference-service` later (the mount itself is decided in S1-04). | `data/models/` (the original card text). |
 
 ---
 
