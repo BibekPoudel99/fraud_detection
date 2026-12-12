@@ -34,6 +34,7 @@ Start in parallel on day one: S1-00, S1-01, S1-02, S1-03, S1-06.
 - **S1-02 and S1-05 were built by Bibek** as one foundation PR (merged 6 Dec 2026; 17 tests pass on Bibek's machine, first migration `d2cfbf62d434` generated and applied, seed script run) (`core-api/foundation`: app factory, settings, async DB, nine models, Alembic environment, `require_role`, pagination, test fixtures, `docs/ER_DIAGRAM.md`), because they blocked everything else. Member B's first card is S1-07. Not yet run on a second machine.
 - **S1-09** is run on the real data (all gates PASS twice, identical features hash) and the schema is **frozen at `1.0.0`** (reported done by Bibek, 6 Dec 2026); only the Redis-store check remains.
 - **S1-11** (widened 7 Dec 2026 to three models plus the 2 x 2 ablation): `notebooks/03_baseline_models.ipynb` was run on the real data by Bibek (smoke test, then the full profile on 9 Dec 2026: 12 models, test split read once). Results: `docs/results/baseline_metrics.md`. Closed out 11 Dec 2026 (Bibek reports the commit done): the freeze commit `96ed3a3` (9 Dec, 18:02 +0545) precedes the results; the reproducibility rerun was identical at 1e-6 (it reused the saved fits, so it does not test retraining); the interpretation and the `requirements.txt` pins were added. Model artifacts go to the repository root `models/` (Bibek's choice, 9 Dec 2026), not `data/models/`. Design decisions D-7 to D-14 below.
+- **S1-04** (12 Dec 2026): Dockerfile, compose changes, `.dockerignore` and `.env.example` were written (by Claude, applied by Bibek); the compose file passes `docker compose config`; the image build and the running stack are **untested** until Bibek runs them and a teammate repeats it.
 - **Issues S1-03, 07, 08, 10, 12 to 17** are being created on GitHub from the briefs (6 Dec 2026); titles are the card ID plus the card name.
 - **Cards S1-12 to S1-17** are new. Their full text (goal, criteria, files, dependencies, how to test) is in `handover/MEMBER_B_BACKEND_BRIEF.md` and `handover/MEMBER_C_FRONTEND_BRIEF.md`; the summaries below are for the board.
 - **Decisions D-1 to D-6** are settled (see the end of this file); **D-7 to D-12** were added 7 Dec 2026 and **D-13, D-14** on 9 Dec 2026.
@@ -183,6 +184,15 @@ docker compose ps                 # all healthy
 Invoke-RestMethod http://localhost:8000/health
 docker compose down; docker compose up -d   # data volume still there
 ```
+
+**Design notes (12 Dec 2026; viva-ready):**
+- **Build context is the repository root**, not `core-api/`, because the image must contain `shared/` (D-3: the repo root is on `PYTHONPATH`). With `build: ./core-api` the build could not see `shared/`.
+- **`.dockerignore` at the repo root** keeps `.env`, `.venv`, `data/` (the PaySim files), notebooks and git history out of the build context and out of every image ("no secrets in the images").
+- **`DATABASE_URL`, `REDIS_URL` and `INFERENCE_SERVICE_URL` are overridden** in the compose `environment:` block, which takes precedence over `env_file`. The values in `.env` say `localhost`, which inside a container is the container itself. The Postgres password is read from `.env` and compose refuses to start without it.
+- **Postgres is published on host port 5433** (container 5432), so a Postgres already installed on the host does not clash. Containers use `postgres:5432`.
+- **Services without a Dockerfile** (`nginx`, `inference-service`, four workers) stay in the file under `profiles: ["full"]`, so plain `docker compose up` does not try to build them.
+- **Migrations are not run automatically at container start.** `docker compose exec core-api alembic upgrade head` is explicit, so a schema change is always a deliberate step.
+- **Gotcha:** the Postgres volume keeps the password it was first created with. A new `POSTGRES_PASSWORD` needs `docker compose down -v` (deletes local dev data), or keep the old password.
 
 ---
 

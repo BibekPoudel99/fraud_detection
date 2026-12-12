@@ -1,6 +1,6 @@
 # Working as a 3-Person Team on One Repo
 
-One shared GitHub repo, one Postgres/Redis setup per developer's machine (via `docker-compose up`), never a shared live database — everyone runs the full stack locally, and the repo is how code moves between you, not a shared server.
+One shared GitHub repo, one Postgres/Redis setup per developer's machine (via `docker compose up`), never a shared live database — everyone runs the full stack locally, and the repo is how code moves between you, not a shared server.
 
 ## Initial setup (once)
 
@@ -71,7 +71,17 @@ git merge main    # resolve any conflicts locally, then keep working
 
 ## Running the stack locally (any of the three of you)
 
-```bash
-docker-compose up --build
-```
-Brings up `nginx`, `core-api`, `inference-service`, all four workers, `postgres`, and `redis` together. Each person runs this independently on their own machine — nobody needs to share a live server for development.
+**First time (PowerShell; on macOS/Linux use `cp` and `curl`):**
+
+1. `Copy-Item .env.example .env`, then fill in `POSTGRES_PASSWORD` (letters and digits only, because it is placed inside a URL), `SESSION_SECRET_KEY` and `INTERNAL_API_TOKEN` (the generator command is in the file). Use the same password in the `DATABASE_URL` line.
+2. `docker compose up --build -d`
+3. `docker compose ps`: `postgres`, `redis` and `core-api` should show `healthy` (core-api can take up to about 30 seconds).
+4. `Invoke-RestMethod http://localhost:8000/health` returns 200.
+5. Create the tables: `docker compose exec core-api alembic upgrade head`. Create the dev users (needs the `SEED_PASSWORD_*` lines in `.env`): `docker compose exec core-api python scripts/seed_dev.py`.
+
+**Good to know:**
+
+- Only `postgres`, `redis` and `core-api` start by default. `nginx`, `inference-service` and the four workers are in `docker-compose.yml` under `profiles: ["full"]` and are skipped until they have Dockerfiles, so never expect `--profile full` to work before then.
+- Postgres is published on host port **5433**; containers reach it as `postgres:5432`. The `localhost:5433` URL in `.env` is for tools running on your own machine (tests, Alembic, `uvicorn` in your venv). Inside the containers `docker-compose.yml` replaces `DATABASE_URL`, `REDIS_URL` and `INFERENCE_SERVICE_URL`.
+- Changing `POSTGRES_PASSWORD` after the first start does **not** change the password inside an existing database volume. To reset: `docker compose down -v` (this deletes your local dev data), then `up`, migrate and seed again.
+- Stop with `docker compose down` (data is kept). Logs: `docker compose logs -f core-api`.
