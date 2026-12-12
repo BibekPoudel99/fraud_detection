@@ -1,0 +1,16 @@
+# Keeps the build context small and keeps secrets and data out of every image.
+.git
+.gitignore
+.venv
+**/.pytest_cache
+**/__pycache__
+**/*.pyc
+**/.env
+**/.env.*
+data
+notebooks
+docs
+tests
+models/_work
+*.md
+models
