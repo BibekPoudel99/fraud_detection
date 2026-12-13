@@ -115,3 +115,5 @@ class ErrorResponse(BaseModel):
     expected_feature_schema_version: SemVer | None = None
     missing_features: list[str] | None = None
     unexpected_features: list[str] | None = None
+    INTERNAL_ERROR = "INTERNAL_ERROR"
+    UNAUTHORIZED = "UNAUTHORIZED"

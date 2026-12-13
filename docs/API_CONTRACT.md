@@ -116,6 +116,7 @@ The numbers in this example are illustrative, not results. Real threshold values
 
 | Status | When | Body | Retry? |
 |---|---|---|---|
+| 401 | `X-Internal-Token` missing or wrong on `POST /predict` (section 13) | `ErrorResponse`, `code: UNAUTHORIZED` | No. Fix the caller's configuration. |
 | 422 | Malformed or invalid request (wrong type, NaN, unknown field, empty list, over 500, duplicate IDs, bad ID or version format) | FastAPI's standard validation body (`{"detail": [...]}`) | No. Fix the caller. |
 | 409 | `feature_schema_version` differs from the artifact's, **or** the names in `features` don't match the artifact's `feature_names` | `ErrorResponse` with `code: FEATURE_SCHEMA_MISMATCH`, `expected_feature_schema_version`, and `missing_features` / `unexpected_features`. `message` names the first offending `transaction_id`. | No. This is a deployment or shared-function bug. |
 | 503 | Model artifact not loaded (still starting, or failed to load) | `ErrorResponse`, `code: MODEL_NOT_LOADED` | Yes, with backoff. |
@@ -127,7 +128,7 @@ These are requirements on callers, so a failed call can never silently drop a tr
 
 1. **Timeout:** set an explicit client timeout (starting value 2 s, configurable via `pydantic-settings`; re-tune once real latency is measured).
 2. **Retryable** (connection error, timeout, 500, 503): retry with exponential backoff, a small fixed number of attempts. In Flow A, do **not** `XACK` the stream message until the prediction is written, so an unfinished message stays in the pending list and is not lost.
-3. **Not retryable** (422, 409): never retry, since the same request cannot succeed. In Flow A, move the event to a dead-letter stream with the error body and acknowledge it, so one bad event cannot block the consumer group.
+3. **Not retryable** (422, 409, 401): never retry, since the same request cannot succeed. In Flow A, move the event to a dead-letter stream with the error body and acknowledge it, so one bad event cannot block the consumer group.
 4. **Exhausted retries:** dead-letter the same way and log it. Never drop silently.
 5. **Duplicates:** retries and redeliveries can process an event twice. Member B's schema should make writes idempotent, for example a unique constraint on `(transaction_id, model_version)` in `fraud_predictions`.
 
@@ -362,12 +363,12 @@ def predict(req: PredictRequest) -> PredictResponse:
 | Whether to calibrate scores | After the first metrics table |
 | Client timeout and the 500 cap | After the first latency measurements |
 
-## 13. Additions (accepted by Bibek, 5 Dec 2026, decision D-6)
+## 13. Additions (accepted by Bibek, 5 Dec 2026, decision D-6, and the 401 and /health additions (13 Dec 2026).)
 
 Neither changes a locked decision. Both are now **accepted**.
 
 1. **`GET /health`** on `inference-service`: returns 200 once the model is loaded, 503 before. Docker Compose healthchecks and `depends_on: condition: service_healthy` need something to poll. README says "`/predict` only", which I read as "only model functionality", but you may read it more strictly.
-2. **Shared secret between services:** a header such as `X-Internal-Token`, value from `.env` via `pydantic-settings`, checked by `inference-service`. The network is already internal, so this is defence in depth, and a cheap answer to "what stops another container calling `/predict`?" in the viva.
+2. **Shared secret between services:** a header such as `X-Internal-Token`, value from `.env` via `pydantic-settings`, checked by `inference-service`. The network is already internal, so this is defence in depth, and a cheap answer to "what stops another container calling `/predict`?" in the viva.  **Decided (D-16):** the token is checked on `POST /predict` only, compared in constant time; a missing or wrong token gives `401` with `ErrorResponse` code `UNAUTHORIZED`. `GET /health` needs no token and returns `{"status": "ok"}` (200) or an `ErrorResponse` with `MODEL_NOT_LOADED` (503), so a Compose healthcheck does not need the secret.
 
 ## 14. `core-api` internal endpoint for Flow A (decision D-5)
 
