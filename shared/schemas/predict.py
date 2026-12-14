@@ -103,10 +103,11 @@ class ErrorCode(StrEnum):
     FEATURE_SCHEMA_MISMATCH = "FEATURE_SCHEMA_MISMATCH"
     MODEL_NOT_LOADED = "MODEL_NOT_LOADED"
     INTERNAL_ERROR = "INTERNAL_ERROR"
+    UNAUTHORIZED = "UNAUTHORIZED"
 
 
 class ErrorResponse(BaseModel):
-    """Body for 409 / 503 / 500. (422 uses FastAPI's standard validation body.)"""
+    """Body for 401 / 409 / 503 / 500 (422 uses FastAPI's standard validation body.)"""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -115,5 +116,3 @@ class ErrorResponse(BaseModel):
     expected_feature_schema_version: SemVer | None = None
     missing_features: list[str] | None = None
     unexpected_features: list[str] | None = None
-    INTERNAL_ERROR = "INTERNAL_ERROR"
-    UNAUTHORIZED = "UNAUTHORIZED"

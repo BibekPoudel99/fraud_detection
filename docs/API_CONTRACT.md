@@ -88,7 +88,7 @@ The three feature names above are **placeholders**. The real ones come from `doc
 | `predictions[]` | array, same order as the request | One item per instance. Match on `transaction_id`; do not rely on order alone. |
 | `predictions[].fraud_probability` | float in [0, 1] | The model's `predict_proba` for the fraud class. See section 6. |
 | `predictions[].risk_tier` | `APPROVE` \| `REVIEW` \| `HIGH_RISK` | Derived from the thresholds. |
-| `inference_ms` | float ≥ 0 | Time inside the service for the whole request (not per instance). |
+| `inference_ms` | float ≥ 0 | Time inside the service for the whole request (not per instance). Measured from the start of the handler, after JSON parsing and schema validation.|
 
 ```json
 {
@@ -117,7 +117,7 @@ The numbers in this example are illustrative, not results. Real threshold values
 | Status | When | Body | Retry? |
 |---|---|---|---|
 | 401 | `X-Internal-Token` missing or wrong on `POST /predict` (section 13) | `ErrorResponse`, `code: UNAUTHORIZED` | No. Fix the caller's configuration. |
-| 422 | Malformed or invalid request (wrong type, NaN, unknown field, empty list, over 500, duplicate IDs, bad ID or version format) | FastAPI's standard validation body (`{"detail": [...]}`) | No. Fix the caller. |
+| 422 | Malformed or invalid request (wrong type, NaN, unknown field, empty list, over 500, duplicate IDs, bad ID or version format) | FastAPI's standard validation body (`{"detail": [...]}`) (inference-service returns the same shape without the echoed input and ctx fields) | No. Fix the caller. |
 | 409 | `feature_schema_version` differs from the artifact's, **or** the names in `features` don't match the artifact's `feature_names` | `ErrorResponse` with `code: FEATURE_SCHEMA_MISMATCH`, `expected_feature_schema_version`, and `missing_features` / `unexpected_features`. `message` names the first offending `transaction_id`. | No. This is a deployment or shared-function bug. |
 | 503 | Model artifact not loaded (still starting, or failed to load) | `ErrorResponse`, `code: MODEL_NOT_LOADED` | Yes, with backoff. |
 | 500 | Unexpected error | `ErrorResponse`, `code: INTERNAL_ERROR` | Yes, limited. |

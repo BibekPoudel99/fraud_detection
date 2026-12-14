@@ -60,10 +60,23 @@ services:
     depends_on: [core-api]
 
   inference-service:
-    profiles: ["full"]
-    build: ./inference-service
-    env_file: .env
-    expose: ["8001"]
+    build:
+      context: .                      # repo root, so the image can include shared/ (D-3)
+      dockerfile: inference-service/Dockerfile
+    # No env_file on purpose: this service needs two values, not the database password or the
+    # session secret. Least privilege, and a one-line viva answer.
+    environment:
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?Set INTERNAL_API_TOKEN in .env}
+      MODEL_ARTIFACT_PATH: /srv/models/xgb-0001.joblib
+    volumes:
+      - ./models:/srv/models:ro
+    expose: ["8001"]                  # internal network only, never published (API_CONTRACT section 3)
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
 
   worker-paysim-replay:
     profiles: ["full"]
