@@ -85,3 +85,13 @@ git merge main    # resolve any conflicts locally, then keep working
 - Postgres is published on host port **5433**; containers reach it as `postgres:5432`. The `localhost:5433` URL in `.env` is for tools running on your own machine (tests, Alembic, `uvicorn` in your venv). Inside the containers `docker-compose.yml` replaces `DATABASE_URL`, `REDIS_URL` and `INFERENCE_SERVICE_URL`.
 - Changing `POSTGRES_PASSWORD` after the first start does **not** change the password inside an existing database volume. To reset: `docker compose down -v` (this deletes your local dev data), then `up`, migrate and seed again.
 - Stop with `docker compose down` (data is kept). Logs: `docker compose logs -f core-api`.
+
+## Running the tests
+Run the suites separately from the repo root (a bare `pytest` also collects `core-api/tests`, which need their own path):
+
+    $env:PYTHONPATH = ".;inference-service"
+    python -m pytest tests -q
+    python -m pytest inference-service\tests -q -s
+
+The real-artifact tests skip themselves when `models/`, `data/cache/` or `docs/split_boundaries.json` are missing.
+If `pip` inside Docker is too slow on your network, download wheels on the host into `wheelhouse/` (gitignored); the inference-service Dockerfile uses it when present.

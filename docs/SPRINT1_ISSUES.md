@@ -441,6 +441,27 @@ A teammate checks that `read_final_split_once(` is called exactly once, that no 
 **Assignee:** Member B  **Labels:** `core-api`  **Branch:** `core-api/internal-predictions`  **Depends on:** S1-13 (start after it merges)
 **Goal:** the only door through which Flow A decisions reach the database (D-5): token-protected, writes `transactions` and `fraud_predictions` in one transaction, server-set `decision_written_at`, idempotent on `(transaction_id, model_version)`. Contract in `docs/API_CONTRACT.md` section 14; full card in the B brief.
 
+
+### S1-18 inference-service: /predict, /health, token check
+
+**Assignee:** Bibek  **Labels:** `ml`, `infra`  **Branch:** `inference-service/predict-endpoint`
+
+**Goal:** a stateless FastAPI service that loads one artifact from `models/` at startup and implements `docs/API_CONTRACT.md` sections 3 to 7 and 13. No database, no Redis.
+
+**Acceptance criteria**
+- [x] Artifact checked at load: `feature_names` equal `shared.features.FEATURE_NAMES`, schema version equals `FEATURE_SCHEMA_VERSION`, thresholds valid, a smoke prediction works. A failed check leaves the service up but unhealthy (503 `MODEL_NOT_LOADED`).
+- [x] `POST /predict` uses `shared/schemas/predict.py` unchanged. Check order: token 401, validation 422, model 503, schema version 409, per-instance names 409.
+- [x] `GET /health` returns 200 once loaded and 503 before; no token needed.
+- [x] `X-Internal-Token` compared in constant time against `INTERNAL_API_TOKEN`; `ErrorCode.UNAUTHORIZED` and the 401 row added to the contract in the same PR.
+- [x] Own 422 handler (same `detail` shape, no echoed input).
+- [x] Dockerfile with repo-root context, no models in the image; compose mounts `./models:/srv/models:ro`, healthcheck, no `env_file`.
+- [x] Tests: 52 unit tests with a synthetic artifact; parity with direct `predict_proba` on 1,000 real validation rows per model.
+- [ ] **A teammate builds the image and runs `docker compose up` on their machine** (also closes S1-04's second-machine item).
+
+**Files:** `inference-service/` (`inference_app/`, `tests/`, `Dockerfile`, `requirements-inference-service.txt`), `docker-compose.yml`, `shared/schemas/predict.py`, `docs/API_CONTRACT.md`.
+**Depends on:** S1-01, S1-04, S1-11.
+**How to test:** `$env:PYTHONPATH = ".;inference-service"; python -m pytest inference-service\tests -q -s`, then `docker compose up --build -d` and `docker compose ps`.
+
 ---
 
 ## Decisions settled on 5 Dec 2026
@@ -473,7 +494,12 @@ All values below are starting values fixed in the notebook's config cell **befor
 |---|---|---|---|
 | D-13 | If no distinct validation score lies above a model's `review` level (at least 95% of validation frauds share the model's top score), `high_risk` is placed midway between the `review` threshold and that top score, and the rule is recorded as `single_level_top`. | Found with XGBoost `no_stateful` (1 tree, 10 distinct scores, 565 of 570 validation frauds at the top score, precision 1.0 there): D-10 assumed a higher score exists and stopped with an error. Midway placement keeps every validation flag unchanged, satisfies the contract's `review < high_risk`, and does not put a threshold on a tied score. Decided from validation behaviour only, before the freeze file was written; the test split had not been read. The REVIEW tier is then empty for that model. It affects an ablation cell, not a deployable artifact. | Stop with an error (blocks the run); a lower recall target for that one model (a per-model rule); equal thresholds (violates the contract). |
 | D-14 | Model artifacts are saved in `models/` at the repository root (gitignored: `models/*`, with `!models/.gitkeep` if the folder is tracked); `models/_work/` holds the resume files. | Bibek's choice (9 Dec 2026; the card had said `data/models/`). A top-level folder is easy to find and to mount into `inference-service` later (the mount itself is decided in S1-04). | `data/models/` (the original card text). |
-
+## Decisions settled on 13 Dec 2026
+D-15	Deployed model is the setting MODEL_ARTIFACT_PATH, default xgb-0001.	Validation cannot separate Random Forest and XGBoost (both PR-AUC 1.0, 0 false positives); XGBoost is chosen on size and speed. Test split not used for the choice.
+D-16	Token required on /predict only; /health is open.	A Compose healthcheck should not carry the secret; /health reveals only up or down.
+D-17	Plain def handler, one uvicorn worker.	CPU-bound scoring runs in FastAPI's threadpool and does not block /health; one copy of the model in memory; Flow A sends one instance per call.
+D-18	The image installs xgboost-cpu==3.2.0, not xgboost.	On Linux, xgboost pulls a 337 MB nvidia-nccl package a CPU service never uses (132 MB + 337 MB against 5.6 MB for xgboost-cpu, measured with pip download). Same xgboost Python package; container and host gave identical predictions.
+D-19	Own 422 handler that does not echo the input.	FastAPI's default handler returned 500 for a body containing NaN (found by test) and echoes request values.
 ---
 
 ## Sprint 1 is done when
