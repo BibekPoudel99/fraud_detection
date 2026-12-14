@@ -12,7 +12,7 @@ Department of Information Technology, Himalayan Whitehouse International College
 
 Nepal's digital payment ecosystem — led by platforms such as eSewa and IME Pay, and accelerated by NRB's QR-interoperability initiatives — has grown rapidly, with mobile banking transaction volume growing by over 40% year-on-year in 2024. Nepal Rastra Bank's Financial Intelligence Unit (FIU-Nepal) has documented that a majority of fraud-related suspicious transaction reports received through 2024 were cyber-enabled, and has explicitly recommended risk-based, real-time transaction monitoring. Recent Nepal-specific research (Gautam, 2026; Pant et al., 2026; Timalsina et al., 2026) confirms growing academic interest in AI-based fraud detection for Nepal, but each contribution is either a standalone model, a conceptual readiness framework, or an early-stage architecture — none is packaged as a complete, auditable, multi-tier web application with human review and persistent prediction logging.
 
-This project designs and implements such a system: a role-based, three-tier transaction-monitoring platform, built entirely on FastAPI, that trains and compares supervised machine-learning models on a labeled transaction dataset (PaySim), exposes the best model through a real-time, event-driven inference pipeline with measured end-to-end latency, logs every prediction for auditability, and routes suspicious transactions to a human fraud analyst for review. A batch/on-demand upload pathway allows an analyst to score an uploaded transaction file outside the live stream. A secondary, architecturally-separate module demonstrates the same real-time ingestion pipeline operating on a genuine live Nepali data source — the NEPSE stock exchange floorsheet — using lightweight statistical anomaly detection, to validate that the streaming architecture functions on real external data rather than only on replayed historical records.
+This project designs and implements such a system: a role-based, three-tier transaction-monitoring platform, built entirely on FastAPI, that trains and compares supervised machine-learning models on a labeled transaction dataset (PaySim), exposes the best model through an event-driven inference pipeline designed for near-real-time processing, logs every prediction for auditability, and routes suspicious transactions to a human fraud analyst for review. A batch/on-demand upload pathway allows an analyst to score an uploaded transaction file outside the live stream. A secondary, architecturally separate NEPSE market-activity module uses lightweight statistical anomaly detection. The current reproducible demonstration publishes explicitly synthetic floorsheet fixture events through the streaming pipeline; it demonstrates event processing and anomaly flagging, not detection of real market manipulation.
 
 **Detection scope, stated precisely:** this system detects **fraud transactions of type `TRANSFER` and `CASH_OUT` as labelled by PaySim**, which simulates account-takeover fund-draining (labels only ever appear on those two types). The two legs are not linked at the account level in the dataset (EDA gate G2: none of the 1,826 fraud cash-outs in the training split follows an inbound transfer to the same account within 24 hours), so the features do not model the transfer-then-withdrawal chain that FIU-Nepal documents as a red flag. It does not detect card-present fraud, merchant/POS fraud, loan fraud, money-laundering networks, or synthetic identity fraud.
 
@@ -55,8 +55,8 @@ All sources below were independently verified (existence, authorship, and claims
 3. Train and compare a baseline (Logistic Regression) against Random Forest and XGBoost for fraud classification under severe class imbalance, using a documented, leakage-free train/validation/test/replay-pool split.
 4. Evaluate all models using precision, recall, F1-score, PR-AUC, and a confusion matrix; present a full model-comparison table.
 5. Expose the best-performing model through a dedicated **inference microservice** (a second FastAPI service), called from the main application over internal HTTP, returning a fraud probability per transaction.
-6. Build a Tier-2 real-time ingestion layer (Redis Streams, run as dedicated long-lived worker processes) that processes transaction events individually, in chronological order, computing rolling features only from stream state seen so far — and measure and report actual end-to-end decision latency.
-7. Integrate the NEPSE floorsheet as a second, live Nepali data source through the same streaming pattern, scored by a lightweight statistical anomaly layer — architecturally and evaluatively separate from the PaySim classifier.
+6. Build a Tier-2 near-real-time ingestion layer (Redis Streams, run as dedicated long-lived worker processes) that processes transaction events individually, in chronological order, computing rolling features only from stream state seen so far — and measure and report actual end-to-end decision latency.
+7. Implement a separate NEPSE floorsheet ingestion and anomaly-processing path using synthetic fixture events through the same streaming pattern, scored by a lightweight statistical anomaly layer — architecturally and evaluatively separate from the PaySim classifier.
 8. Build a batch/on-demand prediction pathway (CSV upload, validated, cached via a local Parquet layer for development performance).
 9. Log every PaySim-model prediction in the relational database for full auditability, with session-based authentication satisfying the spec's login/logout/session-timeout requirements.
 10. Build a fraud-analyst review workflow and an admin dashboard with live updates over WebSocket.
@@ -112,7 +112,7 @@ This section documents the concrete technical decisions made once the supervisor
 
 **Decision:** Redis Streams producers/consumers (PaySim replay producer, PaySim fraud-scoring consumer, NEPSE ingestion producer, NEPSE anomaly consumer) run as **separate long-lived Python processes**, started as their own Docker Compose services — not as FastAPI `BackgroundTasks`, which are tied to a request's lifecycle and unsuitable for continuous, indefinite stream consumption.
 
-**Why:** this is a correctness issue, not a style preference — a FastAPI background task runs only in the context of a request/response cycle and is not designed for a process that needs to run forever, independently, and keep working even if no one is currently hitting the API. Running consumers as their own services is also what makes the "measured end-to-end latency" claim honest: the consumer is genuinely always listening, not spun up opportunistically.
+**Why:** this is a correctness issue, not a style preference — a FastAPI background task runs only in the context of a request/response cycle and is not designed for a process that needs to run forever, independently, and keep working even if no one is currently hitting the API. Running consumers as their own services ensures continuous stream consumption independent of API request lifecycles.
 
 ### 5.7 Password hashing
 
@@ -169,9 +169,9 @@ This section documents the concrete technical decisions made once the supervisor
 
 ### 5.9 Data flows (unchanged in logic, updated in tech)
 
-**Flow A — PaySim replay pool → supervised fraud scoring (core, real-time).** Replay worker (asyncio) → Redis Stream `transactions.paysim` → fraud-consumer worker (feature engineering, chronological, no leakage) → HTTP call to `inference-service` `/predict` → decision → write to `fraud_predictions` via `core-api`'s DB layer → WebSocket push to Fraud Analyst dashboard → review/override → `audit_logs`.
+**Flow A — PaySim replay pool → supervised fraud scoring (core, near-real-time).** Replay worker (asyncio) → Redis Stream `transactions.paysim` → fraud-consumer worker (feature engineering, chronological, no leakage) → HTTP call to `inference-service` `/predict` → decision → write to `fraud_predictions` via `core-api`'s DB layer → WebSocket push to Fraud Analyst dashboard → review/override → `audit_logs`.
 
-**Flow B — NEPSE live feed → statistical anomaly flagging (architecture-proof, real-time).** NEPSE ingestion worker (REST poll/WebSocket subscribe to `nepseapi.surajrimal.dev`) → Redis Stream `transactions.nepse` → anomaly-consumer worker (rolling z-scores, rule-based, no shared schema with PaySim) → anomaly flag → separate, clearly labeled "Market Activity" panel on Admin dashboard.
+**Flow B — NEPSE synthetic floorsheet fixture → statistical anomaly flagging.** NEPSE ingestion producer publishes events from `workers/fixtures/nepse_floorsheet_sample.json` → Redis Stream `transactions.nepse` → anomaly-consumer worker (rolling z-scores and rules, no shared schema with PaySim) → anomaly flag → separate market-activity workflow. This synthetic demonstration does not establish actual market manipulation.
 
 **Flow C — Manual CSV upload → batch scoring (on-demand, NOT real-time).** Analyst/Admin uploads CSV via `core-api` → Pydantic-row validation, graceful error handling → batch feature engineering → HTTP call to `inference-service` `/predict` (same model as Flow A) → scored report, tagged `source: batch_upload` if logged.
 
@@ -262,7 +262,7 @@ Per spec Section 5.5: every screen displaying a fraud prediction (Analyst dashbo
 
 PaySim ships as a single ~470MB CSV (6,362,620 rows). Re-parsing this CSV on every run during iterative development (feature engineering, model experiments) is slow and adds friction with no benefit — this utility reads the CSV once, writes a Parquet copy, and every subsequent load reads the much faster Parquet file instead.
 
-**This is a development-speed convenience only.** It does not affect model results, evaluation, or the real-time pipeline, and is separate from the "real-time" architecture entirely — it only touches the offline training/notebook workflow.
+**This is a development-speed convenience only.** It does not affect model results, evaluation, or the near-real-time pipeline, and is separate from the streaming architecture entirely — it only touches the offline training/notebook workflow.
 
 ```python
 # data_loader.py
@@ -275,7 +275,7 @@ Parquet file, which is dramatically faster than re-parsing a
 ~470MB / 6.3M-row CSV on every iteration during development.
 
 This is a development-speed convenience only — it has no effect
-on model results, evaluation, or the real-time pipeline.
+on model results, evaluation, or the near-real-time pipeline.
 """
 
 from pathlib import Path
@@ -360,7 +360,7 @@ Requires `pyarrow` (`pip install pyarrow`). This file lives alongside the traini
 | Dataset | Link | Role | Records | Labels |
 |---|---|---|---|---|
 | **PaySim** | https://www.kaggle.com/datasets/ealaxi/paysim1 | Supervised training + evaluation + replay pool (train/val/test/replay 4-way split) | 6,362,620 txns, 11 cols | Yes — 8,213 fraud (~0.13%), on `TRANSFER`/`CASH_OUT` only |
-| **NEPSE Floorsheet** | https://github.com/surajrimal07/NepseAPI-Unofficial · hosted: `https://nepseapi.surajrimal.dev` | Live real-time ingestion demo only — never trains/tests the PaySim classifier | Live/streaming | None — no fraud/manipulation ground truth |
+| **NEPSE Floorsheet** | https://github.com/surajrimal07/NepseAPI-Unofficial · hosted: `https://nepseapi.surajrimal.dev` | Synthetic fixture ingestion and anomaly demonstration — never trains/tests the PaySim classifier | Synthetic fixture demonstration | None — no fraud/manipulation ground truth |
 
 ### 7.1 PaySim — four-way split
 
@@ -371,7 +371,7 @@ Requires `pyarrow` (`pip install pyarrow`). This file lives alongside the traini
 | **Test** | Formal, one-time evaluation — source of all reported precision/recall/F1/PR-AUC/confusion-matrix figures | ~10% |
 | **Replay pool** | Held out, never touched during training/tuning — feeds the live streaming demo and manual-upload sample files | ~5% |
 
-**Chronological replay requirement:** the replay pool streams in original `step` order, so rolling features are computed only from stream state accumulated so far — never precomputed in a batch operation ahead of time, which would leak future information into a supposedly real-time feature.
+**Chronological replay requirement:** the replay pool streams in original `step` order, so rolling features are computed only from stream state accumulated so far — never precomputed in a batch operation ahead of time, which would leak future information into a near-real-time feature.
 
 ### 7.2 Manual upload — Flow C, batch/on-demand, not real-time
 
@@ -400,7 +400,7 @@ Rule baselines are fixed before the test split is read and are compared on the s
 ## 9. Evaluation Plan
 
 - **Fraud classifier (PaySim):** precision, recall, F1, PR-AUC, confusion matrix, per-class metrics; full model comparison table — computed solely on the PaySim test split.
-- **Real-time layer:** measured end-to-end latency (event received → decision written to DB), reported as "near-real-time," not benchmark-grade throughput.
+- **Near-real-time layer:** planned descriptive measurement of end-to-end latency (event received → decision written to DB); this is not a benchmark-grade throughput or latency guarantee.
 - **NEPSE anomaly layer:** qualitative case-study evaluation only — no ground truth exists.
 - **Batch upload pathway:** functional/usability testing only (reuses the same trained model as Flow A).
 
@@ -414,7 +414,7 @@ Rule baselines are fixed before the test split is read and are compared on the s
 - The simulator's own `isFlaggedFraud` flag fires on only 16 rows, so baseline R1 is expected to be nearly useless; this is reported, not hidden.
 - The NEPSE anomaly module has no confirmed fraud/manipulation labels.
 - The unofficial NEPSE API is third-party, rate-limited, "educational use only" — mitigated via local caching.
-- "Real-time" means measured near-real-time event processing at student-project scale, not production banking-grade throughput or latency guarantees.
+- Near-real-time means event processing at student-project scale, not production banking-grade throughput or latency guarantees.
 - All predictions are decision-support estimates requiring human review, not autonomous fraud determinations — enforced via a persistent UI disclaimer (Section 5.17), per the spec's responsible-use requirement.
 
 ## 11. Future Work
@@ -451,6 +451,13 @@ Rule baselines are fixed before the test split is read and are compared on the s
 **Security & access.** TLS everywhere, encryption at rest, secrets management (Vault/cloud KMS, not `.env` files), no direct internet exposure (internal network only), federated auth into the bank's existing IAM/SSO rather than a separately managed account system, penetration testing before go-live.
 
 **Scale validation.** Load-testing at real bank transaction volumes (including seasonal peaks — e.g., Dashain/Tihar), targeting honest p99 latency figures under that load.
+
+---
+
+## 12. Operational Documentation
+
+- **[Demo Runbook](docs/DEMO_RUNBOOK.md):** Startup, migrations, health checks, PaySim replay, NEPSE synthetic demonstration, CSV upload, authentication, analyst review, troubleshooting, and shutdown.
+- **[Model Deployment Manifest](docs/model_deployment_manifest_v1.0.0.md):** Model identity, artifact hash, feature schema, thresholds, evaluation references, and deployment limitations.
 
 ---
 

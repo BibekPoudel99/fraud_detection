@@ -1,64 +1,99 @@
-# API_CONTRACT.md — `inference-service` `/predict`
+﻿# API Contract — Inference Service
 
-**Status:** Draft v1.0 plus section 14 and the section 13 decisions (5 Dec 2026), for review by all three members. **Owner:** Bibek. **Changes:** PR only, see section 11.
-**Who builds against this:** workers (Flow A) and `core-api` (Flow C) as clients; Bibek as the server. Member B and Member C can build against the mock in section 10 before the real service exists.
+**Status:** Implemented and verified against the current backend.
+**Owner:** Backend implementation.
+**Last reviewed:** 14 December 2026.
 
-This contract fixes the shape of the one call between `core-api`/workers and `inference-service` (README 5.1). It does **not** list the model's feature names; those belong to `docs/FEATURE_SPEC.md` (not yet written) and reach this contract through `feature_schema_version` (section 2).
+This document describes the actual HTTP contract between `inference-service`, the PaySim worker, and `core-api`.
 
----
+The authoritative feature definitions are in `docs/FEATURE_SPEC.md`. The authoritative request and response schemas are in `shared/schemas/predict.py`.
 
-## 1. Decisions and rationale
+## 1. Architecture and responsibilities
 
-| # | Decision | Why (viva-ready) | Alternative rejected |
-|---|---|---|---|
-| 1 | **`/predict` receives engineered features, not raw transactions.** | Rolling features need per-account state (Redis in the stream, a dataframe in batch). Keeping that in the worker/`core-api` keeps `inference-service` stateless, so it can be restarted or scaled without losing anything, and matches README 5.9 (feature engineering happens *before* the `/predict` call in Flows A and C). | Sending raw rows and engineering inside the service: it would need its own copy of the state, or a second implementation of the features. |
-| 2 | **Features travel as a named object (`{"name": value}`), not a positional array.** | The service checks names against the list stored in the model artifact, so a reordered or renamed column fails loudly instead of silently scoring the wrong inputs. This is the main training/serving-skew guard. | A positional `[float, ...]`: smaller, but a column-order bug produces plausible-looking wrong scores. |
-| 3 | **`feature_schema_version` is sent with every request and checked.** | Lets the model artifact, the shared feature function and the callers move together; a stale caller gets a clear 409, not a quietly wrong score. | Trusting that everyone deployed together. |
-| 4 | **Strict validation, unknown fields forbidden (`extra="forbid"`), numbers only, no NaN/Infinity.** | A request carrying `isFraud` (the label) or any other stray key is rejected, so label leakage cannot slip in through the API. Missing values must be imputed by the shared feature function, deterministically, not guessed by the service. | Lenient coercion (`"5"` → 5.0): hides upstream bugs. |
-| 5 | **One endpoint, `instances` is a list (1 to 500).** | Keeps the locked "`/predict` only" surface (README 5.1) while letting Flow C score a file without one HTTP call per row. Flow A sends a list of one. | A separate `/predict/batch`: a second endpoint, i.e. a change to a locked decision. |
-| 6 | **The service returns the risk tier, using thresholds stored with the model artifact.** | The thresholds are tuned on the validation split together with the model, so they must version together. Computing the tier in `core-api` would let the two drift apart. The response echoes the thresholds used, so every logged prediction is self-explanatory. | Tier computed by each caller from config. |
-| 7 | **Every response carries `model_version`.** | It is the key into `model_versions` (README 5.16) and gets stored with each row in `fraud_predictions`, so any logged prediction traces to the exact artifact and hyperparameters. | Inferring the version from deployment time. |
-| 8 | **The system assigns `transaction_id`; the model never sees identifiers.** | PaySim has no transaction ID column (its 11 columns are `step`, `type`, `amount`, `nameOrig`, `oldbalanceOrg`, `newbalanceOrig`, `nameDest`, `oldbalanceDest`, `newbalanceDest`, `isFraud`, `isFlaggedFraud`). The ID exists only to correlate request and response. Suggested scheme for the replay producer: derive it from the row's position in the original CSV, e.g. `ps-4821907`, so replays are reproducible and duplicates detectable. Flow C: `batch-<upload_id>-<row>`. | Random UUIDs for replay: work, but a re-run produces different IDs for the same row. |
-| 9 | **`inference_ms` is the service's own processing time, not the end-to-end latency.** | The latency claim (README 9) is event received → decision written, measured by timestamps in the worker. `inference_ms` lets the report break that figure into stages (queue wait, feature engineering, HTTP, inference, DB write) instead of quoting one opaque number. | Reusing `inference_ms` as "the latency": it would understate the real figure. |
+The backend has three relevant responsibilities:
 
-## 2. Where the pieces sit
-
-```
-worker / core-api                                   inference-service
-─────────────────                                   ─────────────────
-raw PaySim event
-   │  shared/features (one function, stateful
-   │  part reads Redis in Flow A)           
-   ▼
-{feature_name: number, ...}  ── POST /predict ──►  check version + names
-                                                    artifact.predict_proba
-                                                    thresholds → risk_tier
-fraud_predictions row  ◄──── predictions ─────────  (stateless, no DB, no Redis)
-```
-
-- **Shared feature function** (`shared/`, owned by Bibek): all deterministic feature logic, imported identically by the notebooks, the workers and `core-api`'s batch path. Defined in `docs/FEATURE_SPEC.md`.
-- **Model artifact** (`.joblib`, loaded once at startup): the fitted estimator *plus* any fitted preprocessing (for example the scaler for Logistic Regression), the ordered `feature_names`, the `feature_schema_version`, the `model_version` and the tier thresholds. Fitted parameters belong in the artifact because they are learned from the training split; stateless feature logic belongs in the shared function. No preprocessing code is duplicated in `inference-service`.
-- `inference-service` touches no database and no Redis. The caller writes to `fraud_predictions`.
-
-## 3. Endpoint
-
-| | |
+| Component | Responsibility |
 |---|---|
-| Method / path | `POST /predict` |
+| PaySim consumer worker | Consumes PaySim events, computes shared stateful features, calls inference, and submits decisions to core-api. |
+| `inference-service` | Validates engineered features and scores them using the loaded model. |
+| `core-api` | Owns PostgreSQL writes for transactions and predictions, model registry validation, and API access. |
+
+`inference-service` is stateless with respect to transaction processing. It does not write to PostgreSQL or Redis.
+
+The browser does not call `inference-service`. Internal service communication uses the `X-Internal-Token` header.
+
+## 2. Current model and feature configuration
+
+| Setting | Verified value |
+|---|---|
+| Model version | `random-forest-v1.0.0` |
+| Algorithm | `RandomForestClassifier` |
+| Feature schema | `1.0.0` |
+| Feature count | 12 |
+| Review threshold | `0.50` |
+| High-risk threshold | `0.90` |
+| Artifact validation threshold | `0.7199605876769428` |
+
+The artifact validation threshold is a model-evaluation value. It is not the same as either runtime risk-tier threshold.
+
+The runtime thresholds are supplied through inference-service settings. They are echoed in each successful prediction response.
+
+The current thresholds are development configuration values and are not approved production thresholds.
+
+The feature schema is frozen at `1.0.0`. The feature definitions and ordering are maintained in `docs/FEATURE_SPEC.md` and the model artifact.
+
+## 3. Inference endpoint
+
+| Property | Value |
+|---|---|
+| Method | `POST` |
+| Path | `/predict` |
 | Content type | `application/json` |
-| Reachable from | Docker Compose internal network only. **Not** routed through Nginx and never exposed to the browser. Browsers talk to `core-api`; `core-api` and the workers talk to this. |
-| Idempotent | Yes. Same request + same `model_version` gives the same response, so retries are safe. |
+| Authentication | `X-Internal-Token` |
+| Intended callers | PaySim worker and core-api |
+| Maximum instances | 500 per request |
+| Browser access | Not exposed |
 
-## 4. Request
+The endpoint receives engineered features, not raw PaySim transactions.
 
-| Field | Type | Rules |
-|---|---|---|
-| `feature_schema_version` | string, `MAJOR.MINOR.PATCH` | Must equal the artifact's version, else 409. |
-| `instances` | array, 1 to 500 items | No two items may share a `transaction_id`. |
-| `instances[].transaction_id` | string, 1 to 64 chars | Pattern `^[A-Za-z0-9._:-]+$`. Echoed in the response. |
-| `instances[].features` | object, name → number | Names must be exactly the artifact's `feature_names` (no missing, no extra). Values are JSON numbers: no strings, booleans, null, NaN or Infinity. |
+The caller is responsible for feature engineering and state management. The inference service validates feature names and values against the loaded model artifact.
 
-Any other field anywhere in the body is rejected (422). **The label (`isFraud`) must never be sent.**
+## 4. Request contract
+
+The request contains:
+
+- `feature_schema_version`
+- `instances`, containing one or more prediction instances
+- Each instance contains a `transaction_id` and a named `features` object.
+
+Validation rules:
+
+- Schema version must be valid semantic-version syntax.
+- The schema version must match the loaded model artifact.
+- Each request must contain between 1 and 500 instances.
+- Transaction IDs must be unique within the request.
+- Transaction IDs must be 1–64 characters and match `^[A-Za-z0-9._:-]+$`.
+- Feature values must be finite JSON numbers.
+- Strings, booleans, null, NaN, and Infinity are rejected.
+- Unknown fields are forbidden.
+- The feature names must exactly match the artifact's expected feature names.
+
+The current feature names are:
+
+1. `type_is_transfer`
+2. `log_amount`
+3. `log_orig_balance_before`
+4. `amount_to_orig_balance`
+5. `orig_balance_zero`
+6. `orig_drained`
+7. `orig_balance_error`
+8. `dest_balance_error`
+9. `dest_old_balance_zero`
+10. `dest_new_balance_zero`
+11. `dest_inbound_transfer_count_24h`
+12. `dest_has_prior_inbound_transfer`
+
+Example request:
 
 ```json
 {
@@ -67,322 +102,272 @@ Any other field anywhere in the body is rejected (422). **The label (`isFraud`) 
     {
       "transaction_id": "ps-4821907",
       "features": {
-        "example_feature_a": 181.0,
-        "example_feature_b": 0,
-        "example_feature_c": 1
+        "type_is_transfer": 1.0,
+        "log_amount": 8.5,
+        "log_orig_balance_before": 9.2,
+        "amount_to_orig_balance": 0.75,
+        "orig_balance_zero": 0.0,
+        "orig_drained": 1.0,
+        "orig_balance_error": 0.0,
+        "dest_balance_error": 0.0,
+        "dest_old_balance_zero": 1.0,
+        "dest_new_balance_zero": 0.0,
+        "dest_inbound_transfer_count_24h": 0.0,
+        "dest_has_prior_inbound_transfer": 0.0
       }
     }
   ]
 }
 ```
 
-The three feature names above are **placeholders**. The real ones come from `docs/FEATURE_SPEC.md`.
+The numeric values above are illustrative. They are not a real transaction or a model evaluation result.
 
-## 5. Response (200)
+The label `isFraud` must never be sent as a feature.
 
-| Field | Type | Meaning |
-|---|---|---|
-| `model_version` | string | Matches `model_versions`. Store it with the prediction. |
-| `feature_schema_version` | string | Echo of the artifact's version. |
-| `thresholds` | `{review, high_risk}` | The cut-offs used for `risk_tier`, each in [0, 1], `review < high_risk`. |
-| `predictions[]` | array, same order as the request | One item per instance. Match on `transaction_id`; do not rely on order alone. |
-| `predictions[].fraud_probability` | float in [0, 1] | The model's `predict_proba` for the fraud class. See section 6. |
-| `predictions[].risk_tier` | `APPROVE` \| `REVIEW` \| `HIGH_RISK` | Derived from the thresholds. |
-| `inference_ms` | float ≥ 0 | Time inside the service for the whole request (not per instance). |
+## 5. Successful prediction response
+
+A successful request returns HTTP `200`.
+
+Response fields:
+
+| Field | Meaning |
+|---|---|
+| `model_version` | Version of the loaded model artifact. |
+| `feature_schema_version` | Feature schema version used by the model. |
+| `thresholds.review` | Runtime review threshold. |
+| `thresholds.high_risk` | Runtime high-risk threshold. |
+| `predictions` | Predictions corresponding to the request instances. |
+| `predictions[].transaction_id` | Correlation identifier supplied by the caller. |
+| `predictions[].fraud_probability` | Model output for the fraud class, in [0, 1]. |
+| `predictions[].risk_tier` | `APPROVE`, `REVIEW`, or `HIGH_RISK`. |
+| `inference_ms` | Processing time measured inside the inference service for the request. |
+
+Example response:
 
 ```json
 {
-  "model_version": "xgb-0001",
+  "model_version": "random-forest-v1.0.0",
   "feature_schema_version": "1.0.0",
-  "thresholds": { "review": 0.30, "high_risk": 0.80 },
+  "thresholds": {
+    "review": 0.5,
+    "high_risk": 0.9
+  },
   "predictions": [
-    { "transaction_id": "ps-4821907", "fraud_probability": 0.9731, "risk_tier": "HIGH_RISK" }
+    {
+      "transaction_id": "ps-4821907",
+      "fraud_probability": 0.9731,
+      "risk_tier": "HIGH_RISK"
+    }
   ],
   "inference_ms": 3.4
 }
 ```
 
-The numbers in this example are illustrative, not results. Real threshold values are produced by training (section 12).
+The probability in this example is illustrative.
 
-## 6. Semantics callers must respect
+### Risk-tier rules
 
-- **Tier rule:** `p < review` → `APPROVE`; `review ≤ p < high_risk` → `REVIEW`; `p ≥ high_risk` → `HIGH_RISK`. `tier_for()` in the schema module is the single implementation.
-- **UI wording:** the enum is `HIGH_RISK`; the UI displays "HIGH RISK" (README 5.14 wording). Do not store the display string.
-- **`fraud_probability` is the model's raw output, not a calibrated probability.** README 8 trains with `class_weight='balanced'` / `scale_pos_weight`, which shifts the scores upward relative to the true ~0.13% base rate. Treat it as a ranking score. The UI disclaimer (README 5.17) already frames outputs as estimates; do not present the number as "a 97% chance of fraud". If we calibrate later (e.g. on the validation split), the field name and shape stay the same.
-- **Batch size:** the cap is 500 instances, a starting value chosen to bound request size and worst-case latency. Re-tune after measuring. `core-api` splits larger uploads into chunks of at most 500.
-- **One response, one model:** every instance in a response is scored by the same `model_version`.
+The service uses the runtime thresholds supplied through its configuration:
 
-## 7. Errors
+| Condition | Risk tier |
+|---|---|
+| `p < review` | `APPROVE` |
+| `review <= p < high_risk` | `REVIEW` |
+| `p >= high_risk` | `HIGH_RISK` |
 
-| Status | When | Body | Retry? |
+The shared `tier_for()` function defines the tier calculation.
+
+The probability is the model's raw output. It must not be presented as a calibrated real-world probability of fraud.
+
+`inference_ms` is not end-to-end processing latency. End-to-end timing requires the relevant event and decision timestamps.
+
+## 6. Error handling for `/predict`
+
+The following reflects the current FastAPI implementation.
+
+| HTTP status | Condition | Response behavior | Client action |
 |---|---|---|---|
-| 422 | Malformed or invalid request (wrong type, NaN, unknown field, empty list, over 500, duplicate IDs, bad ID or version format) | FastAPI's standard validation body (`{"detail": [...]}`) | No. Fix the caller. |
-| 409 | `feature_schema_version` differs from the artifact's, **or** the names in `features` don't match the artifact's `feature_names` | `ErrorResponse` with `code: FEATURE_SCHEMA_MISMATCH`, `expected_feature_schema_version`, and `missing_features` / `unexpected_features`. `message` names the first offending `transaction_id`. | No. This is a deployment or shared-function bug. |
-| 503 | Model artifact not loaded (still starting, or failed to load) | `ErrorResponse`, `code: MODEL_NOT_LOADED` | Yes, with backoff. |
-| 500 | Unexpected error | `ErrorResponse`, `code: INTERNAL_ERROR` | Yes, limited. |
+| 401 | Missing or invalid internal token | Authentication error using FastAPI `detail` | Fix credentials; do not retry unchanged. |
+| 409 | Feature schema version differs from the loaded model | FastAPI `detail` error | Resolve the schema/model deployment mismatch. |
+| 422 | Invalid request body, invalid feature values, or feature-name mismatch | FastAPI validation or `detail` error | Correct the request; do not retry unchanged. |
+| 503 | Model bundle is not ready | `detail` indicates inference model is not ready | Retry with bounded backoff. |
+| 500 | Unexpected inference failure | `detail` indicates model inference failed | Apply bounded retry policy and log the failure. |
 
-## 8. Client behaviour (workers and `core-api`)
+Important implementation distinction:
 
-These are requirements on callers, so a failed call can never silently drop a transaction:
+`shared/schemas/predict.py` defines an `ErrorResponse` model, but the current `/predict` route does not use that model for its error responses. The actual HTTP errors use FastAPI's standard `detail` response format.
 
-1. **Timeout:** set an explicit client timeout (starting value 2 s, configurable via `pydantic-settings`; re-tune once real latency is measured).
-2. **Retryable** (connection error, timeout, 500, 503): retry with exponential backoff, a small fixed number of attempts. In Flow A, do **not** `XACK` the stream message until the prediction is written, so an unfinished message stays in the pending list and is not lost.
-3. **Not retryable** (422, 409): never retry, since the same request cannot succeed. In Flow A, move the event to a dead-letter stream with the error body and acknowledge it, so one bad event cannot block the consumer group.
-4. **Exhausted retries:** dead-letter the same way and log it. Never drop silently.
-5. **Duplicates:** retries and redeliveries can process an event twice. Member B's schema should make writes idempotent, for example a unique constraint on `(transaction_id, model_version)` in `fraud_predictions`.
+In particular:
+
+- Schema-version mismatch is HTTP `409`.
+- Feature-name mismatch is HTTP `422`.
+- Request validation errors are HTTP `422`.
+- Model-not-ready is HTTP `503`.
+- Inference failure is HTTP `500`.
+
+Clients must not assume that all these errors return a custom `code` field.
+
+## 7. Health endpoint
+
+| Property | Value |
+|---|---|
+| Method | `GET` |
+| Path | `/health` |
+
+When the model is loaded, the endpoint returns HTTP `200` with model and schema information.
+
+Example:
+
+```json
+{
+  "status": "healthy",
+  "model_version": "random-forest-v1.0.0",
+  "feature_schema_version": "1.0.0"
+}
+```
+
+When the model bundle is not ready, the endpoint returns HTTP `503`.
+
+The health endpoint is used by Docker Compose health checks and service readiness checks. It is not a prediction endpoint.
+
+## 8. Client retry and delivery behavior
+
+Callers must use explicit HTTP timeouts and bounded retries.
+
+Retryable conditions include connection failures, timeouts, and temporary service failures such as HTTP `500` and `503`.
+
+Non-retryable conditions include authentication errors, schema conflicts, and invalid requests.
+
+### PaySim worker
+
+The worker must not acknowledge a stream message before its decision has been successfully persisted through core-api.
+
+If inference or persistence fails temporarily, the worker applies its configured retry and pending-message recovery behavior.
+
+When retries are exhausted, the event must follow the configured dead-letter handling path rather than being silently discarded.
+
+### core-api batch upload
+
+The batch upload route splits inference requests into chunks of at most 500 instances.
+
+It validates the inference response before persisting transaction and prediction records.
+
+The upload's transaction and prediction writes are committed atomically by core-api.
 
 ## 9. Flow mapping
 
-| Flow | Calls `/predict`? | Shape |
+| Flow | Uses `/predict`? | Processing |
 |---|---|---|
-| A: PaySim replay | Yes (fraud consumer worker) | One instance per call. |
-| B: NEPSE anomaly | **No.** Statistical rules, no ML, different schema. | n/a |
-| C: CSV batch upload | Yes (`core-api`) | Chunks of up to 500 instances, tagged `source: batch_upload` when logged. |
+| A: PaySim replay | Yes | Worker computes shared features and calls inference-service. |
+| B: NEPSE floorsheet | No | Separate rolling z-score and rule-based anomaly analysis. |
+| C: CSV upload | Yes | core-api computes features and sends chunks to inference-service. |
 
-## 10. Mock for Member B and Member C
+Flow B is not part of the PaySim Random Forest prediction contract.
 
-Put these two files in the repo and everyone can develop against the real contract today. The mock returns **fake** probabilities and mock-only thresholds (0.30 / 0.80). Ending a `transaction_id` in `-OK`, `-REVIEW` or `-HIGH` forces `APPROVE`, `REVIEW` or `HIGH_RISK`, which lets the frontend build all three states. Do not run it in the final demo.
+Flow C uses the shared feature implementation with fresh in-memory feature state for each upload. It does not use a persistent Redis stream state for batch uploads.
 
-Run from the repo root in PowerShell with the `.venv` active:
+## 10. Internal prediction persistence endpoint
 
-```powershell
-$env:PYTHONPATH = "."
-uvicorn tools.mock_inference:app --port 8001
-```
+Flow A workers do not write directly to PostgreSQL. They submit completed decisions to core-api.
 
-Try it:
-
-```powershell
-$body = '{"feature_schema_version":"1.0.0","instances":[{"transaction_id":"demo-HIGH","features":{"f":1}}]}'
-Invoke-RestMethod -Method Post -Uri http://localhost:8001/predict -ContentType "application/json" -Body $body
-```
-
-(The mock accepts any feature names; the real service enforces the artifact's list, so expect 409s once the real service arrives if the shared function disagrees with the model.)
-
-**`shared/schemas/predict.py`** — the normative definition. Needs `__init__.py` in `shared/` and `shared/schemas/`.
-
-```python
-"""shared/schemas/predict.py - normative /predict contract (Pydantic v2).
-
-Imported by inference-service (server), by the workers and core-api (clients).
-Nobody redefines these models; change them only through a PR that updates
-docs/API_CONTRACT.md in the same commit.
-"""
-
-from enum import StrEnum
-from typing import Annotated
-
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    StrictFloat,
-    StrictInt,
-    model_validator,
-)
-
-MAX_INSTANCES_PER_REQUEST = 500  # starting value, see API_CONTRACT.md section 6
-
-# JSON numbers only: accepts 5 and 5.0, rejects "5", true, null, NaN, Infinity.
-FiniteNumber = Annotated[StrictInt | StrictFloat, Field(allow_inf_nan=False)]
-
-TransactionId = Annotated[
-    str, Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9._:-]+$")
-]
-SemVer = Annotated[str, Field(pattern=r"^\d+\.\d+\.\d+$")]
-
-
-class RiskTier(StrEnum):
-    APPROVE = "APPROVE"
-    REVIEW = "REVIEW"
-    HIGH_RISK = "HIGH_RISK"
-
-
-class PredictInstance(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    transaction_id: TransactionId
-    # Keys are defined by docs/FEATURE_SPEC.md; the authoritative list is the
-    # one stored inside the loaded model artifact (checked at request time).
-    features: dict[str, FiniteNumber] = Field(min_length=1)
-
-
-class PredictRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    feature_schema_version: SemVer
-    instances: list[PredictInstance] = Field(
-        min_length=1, max_length=MAX_INSTANCES_PER_REQUEST
-    )
-
-    @model_validator(mode="after")
-    def _unique_transaction_ids(self) -> "PredictRequest":
-        ids = [i.transaction_id for i in self.instances]
-        if len(ids) != len(set(ids)):
-            raise ValueError("transaction_id values must be unique within a request")
-        return self
-
-
-class Thresholds(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    review: float = Field(ge=0, le=1)
-    high_risk: float = Field(ge=0, le=1)
-
-    @model_validator(mode="after")
-    def _ordered(self) -> "Thresholds":
-        if not self.review < self.high_risk:
-            raise ValueError("review threshold must be below high_risk threshold")
-        return self
-
-
-def tier_for(p: float, t: Thresholds) -> RiskTier:
-    """p < review -> APPROVE; review <= p < high_risk -> REVIEW; else HIGH_RISK."""
-    if p >= t.high_risk:
-        return RiskTier.HIGH_RISK
-    if p >= t.review:
-        return RiskTier.REVIEW
-    return RiskTier.APPROVE
-
-
-class Prediction(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    transaction_id: TransactionId
-    fraud_probability: float = Field(ge=0, le=1)
-    risk_tier: RiskTier
-
-
-class PredictResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    model_version: str = Field(min_length=1, max_length=64)
-    feature_schema_version: SemVer
-    thresholds: Thresholds
-    predictions: list[Prediction] = Field(min_length=1)
-    inference_ms: float = Field(ge=0)
-
-
-class ErrorCode(StrEnum):
-    FEATURE_SCHEMA_MISMATCH = "FEATURE_SCHEMA_MISMATCH"
-    MODEL_NOT_LOADED = "MODEL_NOT_LOADED"
-    INTERNAL_ERROR = "INTERNAL_ERROR"
-
-
-class ErrorResponse(BaseModel):
-    """Body for 409 / 503 / 500. (422 uses FastAPI's standard validation body.)"""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    code: ErrorCode
-    message: str
-    expected_feature_schema_version: SemVer | None = None
-    missing_features: list[str] | None = None
-    unexpected_features: list[str] | None = None
-```
-
-**`tools/mock_inference.py`**
-
-```python
-"""tools/mock_inference.py - stand-in for inference-service, NOT a model.
-
-Lets core-api and frontend work build against the /predict contract before the
-real service exists. Probabilities are fake; the thresholds below are mock-only.
-
-Run from the repo root (PowerShell, .venv active):
-    $env:PYTHONPATH = "."
-    uvicorn tools.mock_inference:app --port 8001
-
-Force a tier by ending the transaction_id with a suffix:
-    ...-OK -> APPROVE (0.01)   ...-REVIEW -> REVIEW (0.50)   ...-HIGH -> HIGH_RISK (0.97)
-Any other id gets a stable pseudo-random probability derived from the id.
-"""
-
-import hashlib
-import time
-
-from fastapi import FastAPI
-
-from shared.schemas.predict import (
-    Prediction,
-    PredictRequest,
-    PredictResponse,
-    Thresholds,
-    tier_for,
-)
-
-app = FastAPI(title="mock inference-service (not a model)")
-
-MOCK_THRESHOLDS = Thresholds(review=0.30, high_risk=0.80)  # mock-only values
-FORCED = {"-OK": 0.01, "-REVIEW": 0.50, "-HIGH": 0.97}
-
-
-def _fake_probability(transaction_id: str) -> float:
-    for suffix, p in FORCED.items():
-        if transaction_id.endswith(suffix):
-            return p
-    digest = hashlib.sha1(transaction_id.encode()).hexdigest()
-    return (int(digest, 16) % 10_000) / 10_000
-
-
-@app.post("/predict", response_model=PredictResponse)
-def predict(req: PredictRequest) -> PredictResponse:
-    t0 = time.perf_counter()
-    predictions = []
-    for inst in req.instances:
-        p = _fake_probability(inst.transaction_id)
-        predictions.append(
-            Prediction(
-                transaction_id=inst.transaction_id,
-                fraud_probability=p,
-                risk_tier=tier_for(p, MOCK_THRESHOLDS),
-            )
-        )
-    return PredictResponse(
-        model_version="mock-0",
-        feature_schema_version=req.feature_schema_version,
-        thresholds=MOCK_THRESHOLDS,
-        predictions=predictions,
-        inference_ms=(time.perf_counter() - t0) * 1000,
-    )
-```
-
-## 11. Change policy
-
-- This file and `shared/schemas/predict.py` change **in the same PR**, and all three members review it.
-- **Non-breaking** (new optional response field, new error code): merge, announce in the sync.
-- **Breaking** (renamed or removed field, changed meaning, new required request field): bump the contract in the PR title, update the mock in the same PR, and tell Member B and C before merging. Feature-list changes are separate: they bump `feature_schema_version` via `docs/FEATURE_SPEC.md`.
-
-## 12. Open items (cannot be filled in yet)
-
-| Item | Resolved by |
+| Property | Value |
 |---|---|
-| The real feature names and their order | `docs/FEATURE_SPEC.md` (written; 12 features) |
-| Threshold values (`review`, `high_risk`) | Model training on the validation split |
-| Whether to calibrate scores | After the first metrics table |
-| Client timeout and the 500 cap | After the first latency measurements |
+| Method | `POST` |
+| Path | `/internal/predictions` |
+| Authentication | `X-Internal-Token` |
+| Network | Internal service communication |
+| Database writer | core-api |
 
-## 13. Additions (accepted by Bibek, 5 Dec 2026, decision D-6)
+The request carries the transaction data, engineered features, model metadata, prediction, thresholds, inference duration, and event-ingestion timestamp.
 
-Neither changes a locked decision. Both are now **accepted**.
+The server assigns the replay source and decision-write timestamp.
 
-1. **`GET /health`** on `inference-service`: returns 200 once the model is loaded, 503 before. Docker Compose healthchecks and `depends_on: condition: service_healthy` need something to poll. README says "`/predict` only", which I read as "only model functionality", but you may read it more strictly.
-2. **Shared secret between services:** a header such as `X-Internal-Token`, value from `.env` via `pydantic-settings`, checked by `inference-service`. The network is already internal, so this is defence in depth, and a cheap answer to "what stops another container calling `/predict`?" in the viva.
+### Validation
 
-## 14. `core-api` internal endpoint for Flow A (decision D-5)
+core-api validates:
 
-Workers do not write to PostgreSQL. After `/predict` returns, the Flow A consumer posts the finished decision to `core-api`, which is the only writer of `transactions` and `fraud_predictions` for the replay flow. Why: one writer keeps the append-only rule and the latency timestamp in one place, and the WebSocket push to the dashboards already lives in `core-api`.
+- Internal authentication.
+- Request schema and permitted fields.
+- Registered model version.
+- Feature schema version against the registered model.
+- Runtime threshold metadata against the registered model.
+- Risk tier against the supplied probability and thresholds.
+- Transaction identity and consistency.
+- Duplicate prediction identity.
 
-| | |
+An unknown model or incompatible model metadata produces HTTP `409`.
+
+Invalid request data or inconsistent risk-tier information produces HTTP `422`.
+
+Invalid internal authentication produces HTTP `401`.
+
+### Idempotency
+
+The database uses the transaction/model identity to prevent duplicate predictions.
+
+| Situation | Response |
 |---|---|
-| Method / path | `POST /internal/predictions` |
-| Reachable from | Docker Compose internal network only; not routed through Nginx |
-| Auth | header `X-Internal-Token` equal to `INTERNAL_API_TOKEN` (constant-time compare). Missing or wrong: `401`. A browser session does not grant access. |
-| Success | `201` (new row) or `200` (same `(transaction_id, model_version)` already stored; nothing written). Body `{"prediction_id": int, "created": bool}`. |
-| Errors | `401` token; `409` `model_version` not in `model_versions`; `422` invalid body (extra fields forbidden, so an `isFraud` field is rejected). |
+| New prediction inserted | HTTP `201`, `created: true` |
+| Existing identical prediction | HTTP `200`, `created: false` |
 
-Body fields: `transaction` (`transaction_id`, `step`, `type`, `amount`, `name_orig`, `oldbalance_org`, `newbalance_orig`, `name_dest`, `oldbalance_dest`, `newbalance_dest`), `features` (name to number), `model_version`, `feature_schema_version`, `fraud_probability`, `risk_tier`, `threshold_review`, `threshold_high_risk`, `inference_ms`, `event_ingested_at` (ISO 8601 with timezone). `source` is set to `replay` by the server. `decision_written_at` is set by the server clock at insert, so the end-to-end latency is `decision_written_at - event_ingested_at` measured against one clock for the write side.
+A repeated transaction identifier must not silently overwrite different transaction data.
 
-**Worker behaviour:** treat `5xx` and connection errors like the `/predict` retryable cases in section 8 (do not `XACK` until this call succeeds); `401`, `409`, `422` go to the dead-letter stream. Because the call is idempotent, retries are safe.
+The worker should acknowledge its stream message only after this persistence operation succeeds.
 
-**Flow C** (batch upload) is written by `core-api` itself and does not use this endpoint.
+### Timestamp semantics
+
+The event-ingestion timestamp is supplied by the worker.
+
+The decision-write timestamp is assigned by core-api when the decision is persisted.
+
+The difference between these timestamps can be used to measure the application's observed event-to-decision interval. It must not be confused with the inference service's `inference_ms`.
+
+## 11. Security
+
+- Internal service requests use `X-Internal-Token`.
+- The inference service validates the token using constant-time comparison.
+- The inference service is not exposed as a browser-facing endpoint.
+- The internal token must be configured through environment settings.
+- Secrets must not be committed to Git or included in documentation examples.
+- The inference container receives only the environment values it requires.
+
+## 12. Mock inference service
+
+`tools/mock_inference.py` is a development mock, not the actual model service.
+
+It returns synthetic probabilities and uses mock-only thresholds of `0.30` and `0.80`.
+
+It may be used for isolated client development, but it must not be used for the final backend demonstration or reported as model output.
+
+The real service uses the registered model version and its configured runtime thresholds.
+
+## 13. Contract maintenance
+
+Changes to the request or response schema must be reviewed together with:
+
+- `shared/schemas/predict.py`
+- `inference-service`
+- PaySim worker client behavior
+- core-api batch upload behavior
+- `docs/API_CONTRACT.md`
+- relevant tests
+
+Feature-definition changes require a corresponding feature schema version decision and compatible model artifact.
+
+The frozen schema `1.0.0` must not be changed casually. A schema change requires coordinated feature, model, inference, and caller updates.
+
+## 14. Verified implementation references
+
+The contract is grounded in the following implementation files:
+
+| File | Responsibility |
+|---|---|
+| `inference-service/app/main.py` | `/health`, `/predict`, authentication, validation, scoring, and error handling. |
+| `inference-service/app/model_loader.py` | Model artifact and feature schema compatibility. |
+| `shared/schemas/predict.py` | Pydantic request and response models and risk-tier logic. |
+| `shared/features/core.py` | Frozen shared feature schema and feature computation. |
+| `core-api/app/routers/internal_predictions.py` | Internal prediction validation and persistence. |
+| `core-api/app/routers/batch_uploads.py` | CSV validation, feature generation, inference calls, and batch persistence. |
+| `core-api/app/bootstrap.py` | Development model registry metadata. |
+
+This contract describes the verified development backend. It does not claim production certification, a service-level agreement, or a guaranteed throughput or latency target.

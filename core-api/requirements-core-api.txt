@@ -1,4 +1,4 @@
-# core-api packages, NOT pinned on purpose: the sandbox that wrote this could not install them,
+﻿# core-api packages, NOT pinned on purpose: the sandbox that wrote this could not install them,
 # and an exact version we have not run would be a guess. The project rule is exact pins, so:
 #   1. pip install -r requirements-core-api.txt   (into the .venv)
 #   2. python -m pytest   (the tests in core-api/tests must pass)
@@ -9,9 +9,13 @@ uvicorn[standard]==0.54.0
 sqlalchemy[asyncio]==2.1.10
 asyncpg==0.32.0
 alembic==1.20.1
-pydantic-settings=2.16.4
+pydantic-settings==2.16.4
 jinja2==3.1.6
 httpx==0.28.1
 redis==8.2.0
 bcrypt==5.1.0
 pytest==9.2.0
+
+
+pandas==3.0.5
+python-multipart==0.0.34

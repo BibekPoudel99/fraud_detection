@@ -1,0 +1,32 @@
+{
+  "model": "Logistic Regression",
+  "candidate": 3,
+  "feature_schema_version": "1.0.0",
+  "threshold": 0.9648876786231995,
+  "validation_average_precision": 0.9995264168835941,
+  "validation_precision": 0.9895470383275261,
+  "validation_recall": 0.9964912280701754,
+  "validation_f1": 0.993006993006993,
+  "validation_confusion_matrix": [
+    [
+      423272,
+      6
+    ],
+    [
+      2,
+      568
+    ]
+  ],
+  "training_rows": 1938484,
+  "validation_rows": 423848,
+  "training_fraud": 3633,
+  "validation_fraud": 570,
+  "class_weight": "balanced",
+  "solver": "lbfgs",
+  "max_iter": 500,
+  "tolerance": 0.001,
+  "iterations": [
+    15
+  ],
+  "convergence_warnings": []
+}

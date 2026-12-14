@@ -1,0 +1,43 @@
+{
+  "model": "Random Forest",
+  "experiment": "frozen_balance_ablation",
+  "evaluation": "chronological_replay",
+  "evaluation_note": "Candidate selected after diagnostic test comparisons. Replay was not used for training or threshold selection. Results are an evaluation of this frozen candidate, not an unbiased comparison of all candidate models.",
+  "feature_schema_version": "1.0.0",
+  "feature_count": 8,
+  "feature_names": [
+    "type_is_transfer",
+    "log_amount",
+    "log_orig_balance_before",
+    "amount_to_orig_balance",
+    "orig_balance_zero",
+    "orig_drained",
+    "dest_inbound_transfer_count_24h",
+    "dest_has_prior_inbound_transfer"
+  ],
+  "threshold_from_validation": 0.72,
+  "model_artifact": "random_forest_ablation_v1.0.0.joblib",
+  "model_artifact_sha256": "6b321ff9b6ec53ff5257bbd0170f9fccab1018a4034ac940fa91e39639c14a71",
+  "replay_rows": 133794,
+  "replay_fraud": 2764,
+  "replay_average_precision": 0.999988896640562,
+  "replay_precision": 1.0,
+  "replay_recall": 0.993849493487699,
+  "replay_f1": 0.9969152603883142,
+  "replay_confusion_matrix": [
+    [
+      131030,
+      0
+    ],
+    [
+      17,
+      2747
+    ]
+  ],
+  "true_negatives": 131030,
+  "false_positives": 0,
+  "false_negatives": 17,
+  "true_positives": 2747,
+  "minimum_fraud_probability": 0.11985215220172504,
+  "maximum_legitimate_probability": 0.7
+}

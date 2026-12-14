@@ -1,4 +1,4 @@
-"""Checks on the model definitions that need no database."""
+﻿"""Checks on the model definitions that need no database."""
 
 from app.models import Base, Transaction
 
@@ -12,10 +12,12 @@ EXPECTED_TABLES = {
     "etl_runs",
     "investigation_notes",
     "watchlist",
+    "nepse_floorsheet_events",
+    "nepse_anomaly_flags",
 }
 
 
-def test_all_nine_tables_are_registered_and_no_session_table():
+def test_all_tables_are_registered_and_no_session_table():
     assert set(Base.metadata.tables) == EXPECTED_TABLES  # sessions live in Redis
 
 

@@ -1,0 +1,101 @@
+{
+  "feature_schema_version": "1.0.0",
+  "split": "train",
+  "training_rows": 1938484,
+  "features": {
+    "dest_inbound_transfer_count_24h": {
+      "overall": {
+        "rows": 1938484,
+        "nonzero_rows": 396476,
+        "zero_rows": 1542008,
+        "nonzero_rate": 0.20452889990322334,
+        "mean": 0.3129497170448303,
+        "median": 0.0,
+        "maximum": 24.0,
+        "percentiles": {
+          "50": 0.0,
+          "90": 1.0,
+          "95": 2.0,
+          "99": 4.0
+        }
+      },
+      "fraud": {
+        "rows": 3633,
+        "nonzero_rows": 214,
+        "zero_rows": 3419,
+        "nonzero_rate": 0.05890448665015139,
+        "mean": 0.09083402156829834,
+        "median": 0.0,
+        "maximum": 8.0,
+        "percentiles": {
+          "50": 0.0,
+          "90": 0.0,
+          "95": 1.0,
+          "99": 2.0
+        }
+      },
+      "legitimate": {
+        "rows": 1934851,
+        "nonzero_rows": 396262,
+        "zero_rows": 1538589,
+        "nonzero_rate": 0.204802333616387,
+        "mean": 0.31336677074432373,
+        "median": 0.0,
+        "maximum": 24.0,
+        "percentiles": {
+          "50": 0.0,
+          "90": 1.0,
+          "95": 2.0,
+          "99": 4.0
+        }
+      }
+    },
+    "dest_has_prior_inbound_transfer": {
+      "overall": {
+        "rows": 1938484,
+        "nonzero_rows": 890439,
+        "zero_rows": 1048045,
+        "nonzero_rate": 0.4593481297756391,
+        "mean": 0.4593481421470642,
+        "median": 0.0,
+        "maximum": 1.0,
+        "percentiles": {
+          "50": 0.0,
+          "90": 1.0,
+          "95": 1.0,
+          "99": 1.0
+        }
+      },
+      "fraud": {
+        "rows": 3633,
+        "nonzero_rows": 563,
+        "zero_rows": 3070,
+        "nonzero_rate": 0.15496834571979082,
+        "mean": 0.15496835112571716,
+        "median": 0.0,
+        "maximum": 1.0,
+        "percentiles": {
+          "50": 0.0,
+          "90": 1.0,
+          "95": 1.0,
+          "99": 1.0
+        }
+      },
+      "legitimate": {
+        "rows": 1934851,
+        "nonzero_rows": 889876,
+        "zero_rows": 1044975,
+        "nonzero_rate": 0.4599196527277811,
+        "mean": 0.45991966128349304,
+        "median": 0.0,
+        "maximum": 1.0,
+        "percentiles": {
+          "50": 0.0,
+          "90": 1.0,
+          "95": 1.0,
+          "99": 1.0
+        }
+      }
+    }
+  }
+}

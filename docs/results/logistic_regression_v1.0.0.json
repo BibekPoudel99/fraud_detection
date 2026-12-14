@@ -1,0 +1,32 @@
+{
+  "model": "Logistic Regression",
+  "feature_schema_version": "1.0.0",
+  "threshold": 1.0,
+  "validation_average_precision": 0.9191479793861641,
+  "validation_precision": 0.9192245557350566,
+  "validation_recall": 0.9982456140350877,
+  "validation_f1": 0.9571068124474348,
+  "validation_confusion_matrix": [
+    [
+      423228,
+      50
+    ],
+    [
+      1,
+      569
+    ]
+  ],
+  "training_rows": 1938484,
+  "validation_rows": 423848,
+  "training_fraud": 3633,
+  "validation_fraud": 570,
+  "class_weight": "balanced",
+  "solver": "saga",
+  "max_iter": 100,
+  "iterations": [
+    100
+  ],
+  "convergence_warnings": [
+    "The max_iter was reached which means the coef_ did not converge"
+  ]
+}

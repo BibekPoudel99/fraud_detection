@@ -1,0 +1,48 @@
+{
+  "model": "Random Forest",
+  "experiment": "full_12_features",
+  "feature_schema_version": "1.0.0",
+  "candidate": "baseline",
+  "feature_count": 12,
+  "feature_names": [
+    "type_is_transfer",
+    "log_amount",
+    "log_orig_balance_before",
+    "amount_to_orig_balance",
+    "orig_balance_zero",
+    "orig_drained",
+    "orig_balance_error",
+    "dest_balance_error",
+    "dest_old_balance_zero",
+    "dest_new_balance_zero",
+    "dest_inbound_transfer_count_24h",
+    "dest_has_prior_inbound_transfer"
+  ],
+  "threshold": 0.7199605876769428,
+  "validation_average_precision": 1.0,
+  "validation_precision": 1.0,
+  "validation_recall": 1.0,
+  "validation_f1": 1.0,
+  "validation_confusion_matrix": [
+    [
+      423278,
+      0
+    ],
+    [
+      0,
+      570
+    ]
+  ],
+  "training_rows": 1938484,
+  "validation_rows": 423848,
+  "training_fraud": 3633,
+  "validation_fraud": 570,
+  "n_estimators": 50,
+  "max_depth": 16,
+  "max_samples": 0.1,
+  "min_samples_leaf": 2,
+  "max_features": "sqrt",
+  "class_weight": "balanced_subsample",
+  "n_jobs": 2,
+  "random_state": 42
+}
