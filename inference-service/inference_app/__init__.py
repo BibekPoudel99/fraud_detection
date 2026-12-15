@@ -1,0 +1,1 @@
+"""inference-service: stateless /predict over one model artifact (docs/API_CONTRACT.md)."""

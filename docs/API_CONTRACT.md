@@ -198,6 +198,11 @@ Important implementation distinction:
 `shared/schemas/predict.py` defines an `ErrorResponse` model, but the current `/predict` route does not use that model for its error responses. The actual HTTP errors use FastAPI's standard `detail` response format.
 
 In particular:
+1. **Timeout:** set an explicit client timeout (starting value 2 s, configurable via `pydantic-settings`; re-tune once real latency is measured).
+2. **Retryable** (connection error, timeout, 500, 503): retry with exponential backoff, a small fixed number of attempts. In Flow A, do **not** `XACK` the stream message until the prediction is written, so an unfinished message stays in the pending list and is not lost.
+3. **Not retryable** (422, 409, 401): never retry, since the same request cannot succeed. In Flow A, move the event to a dead-letter stream with the error body and acknowledge it, so one bad event cannot block the consumer group.
+4. **Exhausted retries:** dead-letter the same way and log it. Never drop silently.
+5. **Duplicates:** retries and redeliveries can process an event twice. Member B's schema should make writes idempotent, for example a unique constraint on `(transaction_id, model_version)` in `fraud_predictions`.
 
 - Schema-version mismatch is HTTP `409`.
 - Feature-name mismatch is HTTP `422`.
@@ -338,10 +343,13 @@ The difference between these timestamps can be used to measure the application's
 It returns synthetic probabilities and uses mock-only thresholds of `0.30` and `0.80`.
 
 It may be used for isolated client development, but it must not be used for the final backend demonstration or reported as model output.
+## 13. Additions (accepted by Bibek, 5 Dec 2026, decision D-6, and the 401 and /health additions (13 Dec 2026).)
 
 The real service uses the registered model version and its configured runtime thresholds.
 
 ## 13. Contract maintenance
+1. **`GET /health`** on `inference-service`: returns 200 once the model is loaded, 503 before. Docker Compose healthchecks and `depends_on: condition: service_healthy` need something to poll. README says "`/predict` only", which I read as "only model functionality", but you may read it more strictly.
+2. **Shared secret between services:** a header such as `X-Internal-Token`, value from `.env` via `pydantic-settings`, checked by `inference-service`. The network is already internal, so this is defence in depth, and a cheap answer to "what stops another container calling `/predict`?" in the viva.  **Decided (D-16):** the token is checked on `POST /predict` only, compared in constant time; a missing or wrong token gives `401` with `ErrorResponse` code `UNAUTHORIZED`. `GET /health` needs no token and returns `{"status": "ok"}` (200) or an `ErrorResponse` with `MODEL_NOT_LOADED` (503), so a Compose healthcheck does not need the secret.
 
 Changes to the request or response schema must be reviewed together with:
 
