@@ -21,12 +21,10 @@ CSV_PATH = Path(os.getenv("PAYSIM_CSV_PATH", "/app/data/raw/paysim.csv"))
 MAX_EVENTS = int(os.getenv("PAYSIM_MAX_EVENTS", "100"))
 BATCH_SIZE = int(os.getenv("PAYSIM_BATCH_SIZE", "250"))
 
-SCORED_TYPES = {"TRANSFER", "CASH_OUT"}
-
 
 def make_event(row: dict, row_index: int) -> dict:
     return {
-        "transaction_id": f"paysim:{row_index}",
+        "transaction_id": f"paysim:{int(row['source_row_index'])}",
         "step": str(int(row["step"])),
         "type": row["type"],
         "amount": str(float(row["amount"])),
@@ -59,21 +57,24 @@ async def main() -> None:
             reader = csv.DictReader(file)
 
             required = {
-                "step", "type", "amount", "nameOrig",
-                "oldbalanceOrg", "newbalanceOrig", "nameDest",
-                "oldbalanceDest", "newbalanceDest",
-            }
+                "source_row_index",
+                "step",
+                "type",
+                "amount",
+                "nameOrig",
+                "oldbalanceOrg",
+                "newbalanceOrig",
+                "nameDest",
+                "oldbalanceDest",
+                "newbalanceDest",
+}
             missing = required - set(reader.fieldnames or [])
             if missing:
                 raise ValueError(f"Missing CSV columns: {sorted(missing)}")
 
-            for row_index, row in enumerate(reader):
+            for row in reader:
                 scanned += 1
-
-                if row["type"] not in SCORED_TYPES:
-                    continue
-
-                pipeline.xadd(STREAM, make_event(row, row_index))
+                pipeline.xadd(STREAM, make_event(row))
                 published += 1
 
                 if published % BATCH_SIZE == 0:

@@ -18,7 +18,7 @@ from shared.features import (
     compute_features,
     update_dest_state,
 )
-from shared.features.core import FEATURE_SCHEMA_VERSION
+from shared.features.core import FEATURE_SCHEMA_VERSION, SCORED_TYPES
 
 logging.basicConfig(
     level=logging.INFO,
@@ -107,6 +107,9 @@ async def process_message(
         oldbalance_dest=float(fields["oldbalance_dest"]),
         newbalance_dest=float(fields["newbalance_dest"]),
     )
+
+    if event.type not in SCORED_TYPES:
+        return
 
     state_key = account_key(event.name_dest)
     marker_key = processed_key(transaction_id)

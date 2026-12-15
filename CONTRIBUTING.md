@@ -75,13 +75,14 @@ git merge main    # resolve any conflicts locally, then keep working
 
 1. `Copy-Item .env.example .env`, then fill in `POSTGRES_PASSWORD` (letters and digits only, because it is placed inside a URL), `SESSION_SECRET_KEY` and `INTERNAL_API_TOKEN` (the generator command is in the file). Use the same password in the `DATABASE_URL` line.
 2. `docker compose up --build -d`
-3. `docker compose ps`: `postgres`, `redis` and `core-api` should show `healthy` (core-api can take up to about 30 seconds).
+3. `docker compose ps`: `postgres`, `redis`, `core-api` and `inference-service` should show `healthy` (core-api can take up to about 30 seconds). `inference-service` stays unhealthy until `models/xgb-0001.joblib` exists (see below).
 4. `Invoke-RestMethod http://localhost:8000/health` returns 200.
 5. Create the tables: `docker compose exec core-api alembic upgrade head`. Create the dev users (needs the `SEED_PASSWORD_*` lines in `.env`): `docker compose exec core-api python scripts/seed_dev.py`.
 
 **Good to know:**
 
-- Only `postgres`, `redis` and `core-api` start by default. `nginx`, `inference-service` and the four workers are in `docker-compose.yml` under `profiles: ["full"]` and are skipped until they have Dockerfiles, so never expect `--profile full` to work before then.
+- `postgres`, `redis`, `core-api` and `inference-service` start by default. `nginx` and the four workers are in `docker-compose.yml` under `profiles: ["full"]` and are skipped until they have Dockerfiles, so never expect `--profile full` to work before then.
+- `inference-service` needs `INTERNAL_API_TOKEN` in `.env` (at least 16 characters; compose refuses to start without it) and a model artifact in `models/`, which is gitignored: ask Bibek privately for `xgb-0001.joblib`. Without it the service starts but reports unhealthy (`GET /health` returns 503 `MODEL_NOT_LOADED`). That is expected and does not affect `core-api`.
 - Postgres is published on host port **5433**; containers reach it as `postgres:5432`. The `localhost:5433` URL in `.env` is for tools running on your own machine (tests, Alembic, `uvicorn` in your venv). Inside the containers `docker-compose.yml` replaces `DATABASE_URL`, `REDIS_URL` and `INFERENCE_SERVICE_URL`.
 - Changing `POSTGRES_PASSWORD` after the first start does **not** change the password inside an existing database volume. To reset: `docker compose down -v` (this deletes your local dev data), then `up`, migrate and seed again.
 - Stop with `docker compose down` (data is kept). Logs: `docker compose logs -f core-api`.
@@ -93,5 +94,15 @@ Run the suites separately from the repo root (a bare `pytest` also collects `cor
     python -m pytest tests -q
     python -m pytest inference-service\tests -q -s
 
+The `core-api` tests need their own path and a separate test database:
+
+    $env:PYTHONPATH = ".;core-api"
+    $env:TEST_DATABASE_URL = "<URL of your test database>"
+    python -m pytest core-api\tests -q
+
 The real-artifact tests skip themselves when `models/`, `data/cache/` or `docs/split_boundaries.json` are missing.
-If `pip` inside Docker is too slow on your network, download wheels on the host into `wheelhouse/` (gitignored); the inference-service Dockerfile uses it when present.
+If `pip` inside Docker is too slow on your network, download wheels on the host into `wheelhouse/` (gitignored); the inference-service Dockerfile uses it when present. The wheels must be Linux wheels for Python 3.11, because the image is Linux even on Windows:
+
+    pip download --only-binary=:all: --python-version 3.11 --implementation cp --abi cp311 `
+      --platform manylinux_2_28_x86_64 --platform manylinux_2_17_x86_64 --platform manylinux2014_x86_64 `
+      -r inference-service\requirements-inference-service.txt -d wheelhouse

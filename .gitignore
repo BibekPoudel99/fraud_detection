@@ -40,5 +40,3 @@ docs/fraud_detection.pdf
 *.backup
 *.before-*
 *.before_*
-
-!models/random_forest_v1.0.0.joblib
