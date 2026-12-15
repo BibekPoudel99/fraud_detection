@@ -1,0 +1,43 @@
+{
+  "model": "Random Forest",
+  "evaluation": "untouched_chronological_test",
+  "feature_schema_version": "1.0.0",
+  "feature_count": 12,
+  "feature_names": [
+    "type_is_transfer",
+    "log_amount",
+    "log_orig_balance_before",
+    "amount_to_orig_balance",
+    "orig_balance_zero",
+    "orig_drained",
+    "orig_balance_error",
+    "dest_balance_error",
+    "dest_old_balance_zero",
+    "dest_new_balance_zero",
+    "dest_inbound_transfer_count_24h",
+    "dest_has_prior_inbound_transfer"
+  ],
+  "threshold": 0.7199605876769428,
+  "test_rows": 274283,
+  "test_fraud": 1246,
+  "test_average_precision": 0.9999922953451045,
+  "test_precision": 1.0,
+  "test_recall": 0.9951845906902087,
+  "test_f1": 0.997586484312148,
+  "test_confusion_matrix": [
+    [
+      273037,
+      0
+    ],
+    [
+      6,
+      1240
+    ]
+  ],
+  "true_negatives": 273037,
+  "false_positives": 0,
+  "false_negatives": 6,
+  "true_positives": 1240,
+  "minimum_fraud_probability": 0.13974113738599314,
+  "maximum_legitimate_probability": 0.26
+}

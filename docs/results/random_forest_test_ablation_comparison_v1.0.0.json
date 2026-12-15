@@ -1,0 +1,41 @@
+[
+  {
+    "experiment": "Full Random Forest",
+    "feature_count": 12,
+    "threshold_from_validation": 0.7199605876769428,
+    "test_average_precision": 0.9999922953451045,
+    "test_precision": 1.0,
+    "test_recall": 0.9951845906902087,
+    "test_f1": 0.997586484312148,
+    "true_negatives": 273037,
+    "false_positives": 0,
+    "false_negatives": 6,
+    "true_positives": 1240
+  },
+  {
+    "experiment": "Without balance-consistency",
+    "feature_count": 8,
+    "threshold_from_validation": 0.72,
+    "test_average_precision": 0.9999626931286792,
+    "test_precision": 1.0,
+    "test_recall": 0.9967897271268058,
+    "test_f1": 0.9983922829581994,
+    "true_negatives": 273037,
+    "false_positives": 0,
+    "false_negatives": 4,
+    "true_positives": 1242
+  },
+  {
+    "experiment": "Without stateful features",
+    "feature_count": 10,
+    "threshold_from_validation": 0.7577509553760258,
+    "test_average_precision": 0.9999922953451044,
+    "test_precision": 1.0,
+    "test_recall": 0.9951845906902087,
+    "test_f1": 0.997586484312148,
+    "true_negatives": 273037,
+    "false_positives": 0,
+    "false_negatives": 6,
+    "true_positives": 1240
+  }
+]

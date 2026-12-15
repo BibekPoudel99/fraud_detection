@@ -1,0 +1,94 @@
+﻿{
+  "dataset_type": "synthetic_demo",
+  "description": "Illustrative NEPSE floorsheet records for local Flow B pipeline testing. These are not real market transactions.",
+  "events": [
+    {
+      "contract_id": "DEMO-001",
+      "symbol": "NABIL",
+      "buyer_broker": 45,
+      "seller_broker": 12,
+      "quantity": 100,
+      "rate": 500.0,
+      "amount": 50000.0,
+      "business_date": "2026-12-13",
+      "timestamp": "2026-12-13T10:15:00+05:45"
+    },
+    {
+      "contract_id": "DEMO-002",
+      "symbol": "NABIL",
+      "buyer_broker": 12,
+      "seller_broker": 45,
+      "quantity": 120,
+      "rate": 502.0,
+      "amount": 60240.0,
+      "business_date": "2026-12-13",
+      "timestamp": "2026-12-13T10:16:00+05:45"
+    },
+    {
+      "contract_id": "DEMO-003",
+      "symbol": "NABIL",
+      "buyer_broker": 31,
+      "seller_broker": 12,
+      "quantity": 90,
+      "rate": 501.0,
+      "amount": 45090.0,
+      "business_date": "2026-12-13",
+      "timestamp": "2026-12-13T10:17:00+05:45"
+    },
+    {
+      "contract_id": "DEMO-004",
+      "symbol": "NABIL",
+      "buyer_broker": 45,
+      "seller_broker": 12,
+      "quantity": 110,
+      "rate": 503.0,
+      "amount": 55330.0,
+      "business_date": "2026-12-13",
+      "timestamp": "2026-12-13T10:18:00+05:45"
+    },
+    {
+      "contract_id": "DEMO-005",
+      "symbol": "NABIL",
+      "buyer_broker": 45,
+      "seller_broker": 12,
+      "quantity": 5000,
+      "rate": 503.0,
+      "amount": 2515000.0,
+      "business_date": "2026-12-13",
+      "timestamp": "2026-12-13T10:19:00+05:45"
+    },
+    {
+      "contract_id": "DEMO-006",
+      "symbol": "NABIL",
+      "buyer_broker": 12,
+      "seller_broker": 31,
+      "quantity": 105,
+      "rate": 504.0,
+      "amount": 52920.0,
+      "business_date": "2026-12-13",
+      "timestamp": "2026-12-13T10:20:00+05:45"
+    },
+    {
+      "contract_id": "DEMO-007",
+      "symbol": "NABIL",
+      "buyer_broker": 31,
+      "seller_broker": 45,
+      "quantity": 95,
+      "rate": 502.0,
+      "amount": 47690.0,
+      "business_date": "2026-12-13",
+      "timestamp": "2026-12-13T10:21:00+05:45"
+    },
+    {
+      "contract_id": "DEMO-008",
+      "symbol": "NABIL",
+      "buyer_broker": 45,
+      "seller_broker": 12,
+      "quantity": 115,
+      "rate": 501.0,
+      "amount": 57615.0,
+      "business_date": "2026-12-13",
+      "timestamp": "2026-12-13T10:22:00+05:45"
+    }
+  ]
+}

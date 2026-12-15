@@ -35,8 +35,8 @@ async def db_session():
     Skips (does not fail) when TEST_DATABASE_URL is not set."""
     if not TEST_DATABASE_URL:
         pytest.skip("TEST_DATABASE_URL not set (needs a throwaway Postgres, see test_models_db.py)")
-    assert "test" in TEST_DATABASE_URL.rsplit("/", 1)[-1], (
-        "refusing to drop tables: the database name must contain 'test'"
+    assert "test" in TEST_DATABASE_URL.rsplit("/", 1)[-1].lower(), (
+    "refusing to drop tables: the database name must contain 'test'"
     )
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 

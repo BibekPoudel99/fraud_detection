@@ -1,0 +1,35 @@
+[
+  {
+    "experiment": "Full Logistic Regression",
+    "result_file": "logistic_regression_v1.0.0_v3.json",
+    "features": 12,
+    "average_precision": 0.9995264168835941,
+    "precision": 0.9895470383275261,
+    "recall": 0.9964912280701754,
+    "f1": 0.993006993006993,
+    "threshold": 0.9648876786231995,
+    "converged": true
+  },
+  {
+    "experiment": "Without balance-consistency group",
+    "result_file": "logistic_regression_ablation_v1.0.0.json",
+    "features": 8,
+    "average_precision": 0.6085120167913113,
+    "precision": 0.5782442748091603,
+    "recall": 0.531578947368421,
+    "f1": 0.5539305301645339,
+    "threshold": 0.9887278079986572,
+    "converged": true
+  },
+  {
+    "experiment": "Without stateful group",
+    "result_file": "logistic_regression_stateful_ablation_v1.0.0.json",
+    "features": 10,
+    "average_precision": 0.9995420287439866,
+    "precision": 0.9895652173913043,
+    "recall": 0.9982456140350877,
+    "f1": 0.993886462882096,
+    "threshold": 0.9614571928977966,
+    "converged": true
+  }
+]

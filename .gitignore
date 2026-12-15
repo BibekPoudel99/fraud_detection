@@ -1,4 +1,4 @@
-# Secrets — never committed
+# Secrets Ã¢â‚¬â€ never committed
 .env
 *.env.local
 
@@ -10,14 +10,14 @@ venv/
 *.egg-info/
 .pytest_cache/
 
-# Data — large/raw files stay local, never in Git
+# Data Ã¢â‚¬â€ large/raw files stay local, never in Git
 data/raw/*.csv
 data/cache/*.parquet
 !data/raw/.gitkeep
 !data/cache/.gitkeep
 data/
 
-# Model artifacts — large binaries stay out of Git history
+# Model artifacts Ã¢â‚¬â€ large binaries stay out of Git history
 *.pkl
 *.joblib
 !models/.gitkeep
@@ -32,3 +32,13 @@ wheelhouse/
 .vscode/
 .idea/
 docs/fraud_detection.pdf
+# Environment files and local credential backups
+.env.*
+!.env.example
+
+*.bak
+*.backup
+*.before-*
+*.before_*
+
+!models/random_forest_v1.0.0.joblib

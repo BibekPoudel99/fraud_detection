@@ -1,33 +1,72 @@
-"""core-api settings: read from the environment, then from the repo-root .env (README 5.15).
 
-No secret has a default. A missing or invalid required value stops startup with a message that
-names the environment variable.
-"""
+"""core-api settings: read from the environment, then from the repo-root .env."""
 
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, ValidationError
+from pydantic import Field, SecretStr, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# core-api/app/config.py -> parents[2] is the repo root, where .env lives.
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+DEVELOPMENT_ORIGINS = (
+    "http://localhost:5500",
+    "http://localhost:8080",
+)
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=REPO_ROOT / ".env", env_file_encoding="utf-8", extra="ignore"
+        env_file=REPO_ROOT / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
     )
 
     env: Literal["dev", "prod"] = "dev"
-    database_url: str  # postgresql+asyncpg://user:password@host:5432/dbname
+    database_url: str
     redis_url: str
     session_secret_key: SecretStr = Field(min_length=32)
     inference_service_url: str
-    internal_api_token: SecretStr = Field(min_length=32)  # shared with workers and inference-service
+    internal_api_token: SecretStr = Field(min_length=32)
     session_idle_timeout_seconds: int = Field(default=1800, ge=60)
-    session_cookie_secure: bool = False  # True behind HTTPS
+    session_cookie_secure: bool = False
+
+    cors_allowed_origins: tuple[str, ...] = DEVELOPMENT_ORIGINS
+
+    @model_validator(mode="after")
+    def validate_security_settings(self):
+        if self.env == "prod":
+            if not self.session_cookie_secure:
+                raise ValueError(
+                    "SESSION_COOKIE_SECURE must be true when ENV=prod"
+                )
+
+            for origin in self.cors_allowed_origins:
+                parsed = urlsplit(origin)
+                if parsed.hostname in {"localhost", "127.0.0.1", "::1"}:
+                    raise ValueError(
+                        "CORS_ALLOWED_ORIGINS must not contain localhost "
+                        "origins when ENV=prod"
+                    )
+
+        for origin in self.cors_allowed_origins:
+            parsed = urlsplit(origin)
+            if (
+                parsed.scheme not in {"http", "https"}
+                or not parsed.netloc
+                or parsed.path
+                or parsed.query
+                or parsed.fragment
+                or origin != f"{parsed.scheme}://{parsed.netloc}"
+            ):
+                raise ValueError(
+                    "CORS_ALLOWED_ORIGINS entries must be exact origins "
+                    "such as http://localhost:5500"
+                )
+
+        return self
 
 
 @lru_cache

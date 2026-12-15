@@ -1,0 +1,50 @@
+{
+  "model": "Logistic Regression Stateful Ablation",
+  "experiment": "without_recipient_stateful_features",
+  "feature_schema_version": "1.0.0",
+  "candidate": "stateful_ablation",
+  "excluded_features": [
+    "dest_has_prior_inbound_transfer",
+    "dest_inbound_transfer_count_24h"
+  ],
+  "retained_features": [
+    "type_is_transfer",
+    "log_amount",
+    "log_orig_balance_before",
+    "amount_to_orig_balance",
+    "orig_balance_zero",
+    "orig_drained",
+    "orig_balance_error",
+    "dest_balance_error",
+    "dest_old_balance_zero",
+    "dest_new_balance_zero"
+  ],
+  "feature_count": 10,
+  "threshold": 0.9614571928977966,
+  "validation_average_precision": 0.9995420287439866,
+  "validation_precision": 0.9895652173913043,
+  "validation_recall": 0.9982456140350877,
+  "validation_f1": 0.993886462882096,
+  "validation_confusion_matrix": [
+    [
+      423272,
+      6
+    ],
+    [
+      1,
+      569
+    ]
+  ],
+  "training_rows": 1938484,
+  "validation_rows": 423848,
+  "training_fraud": 3633,
+  "validation_fraud": 570,
+  "class_weight": "balanced",
+  "solver": "lbfgs",
+  "max_iter": 500,
+  "tolerance": 0.001,
+  "iterations": [
+    15
+  ],
+  "convergence_warnings": []
+}

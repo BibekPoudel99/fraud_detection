@@ -53,11 +53,15 @@ services:
 
   # ---- later issues: no Dockerfile yet, skipped unless started with `--profile full` ----
   nginx:
+    restart: unless-stopped
     profiles: ["full"]
     image: nginx:alpine
-    ports: ["80:80"]
-    volumes: ["./nginx.conf:/etc/nginx/nginx.conf:ro"]
-    depends_on: [core-api]
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - "./nginx.conf:/etc/nginx/conf.d/default.conf:ro"
+    depends_on:
+      - core-api
 
   inference-service:
     build:
@@ -80,31 +84,69 @@ services:
 
   worker-paysim-replay:
     profiles: ["full"]
-    build: ./workers
+    build:
+      context: .
+      dockerfile: workers/Dockerfile
     command: python paysim_replay_producer.py
     env_file: .env
-    depends_on: [redis]
-
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      PAYSIM_CSV_PATH: /app/data/raw/paysim.csv
+      PAYSIM_MAX_EVENTS: "100"
+      PAYSIM_BATCH_SIZE: "250"
+    volumes:
+      - ./data:/app/data:ro
+    depends_on:
+      - redis
+      
   worker-paysim-consumer:
     profiles: ["full"]
-    build: ./workers
+    build:
+      context: .
+      dockerfile: workers/Dockerfile
     command: python paysim_fraud_consumer.py
+    restart: unless-stopped
     env_file: .env
-    depends_on: [redis, inference-service]
-
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      INFERENCE_SERVICE_URL: http://inference-service:8001
+      CORE_API_URL: http://core-api:8000
+    depends_on:
+      - redis
+      - inference-service
+      - core-api
+      
+      
   worker-nepse-producer:
     profiles: ["full"]
-    build: ./workers
+    build:
+      context: .
+      dockerfile: workers/Dockerfile
     command: python nepse_ingestion_producer.py
     env_file: .env
-    depends_on: [redis]
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      NEPSE_STREAM: transactions.nepse
+      NEPSE_FIXTURE_PATH: /app/workers/fixtures/nepse_floorsheet_sample.json
+    depends_on:
+      - redis
+
 
   worker-nepse-consumer:
     profiles: ["full"]
-    build: ./workers
+    build:
+      context: .
+      dockerfile: workers/Dockerfile
     command: python nepse_anomaly_consumer.py
+    restart: unless-stopped
     env_file: .env
-    depends_on: [redis]
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      NEPSE_STREAM: transactions.nepse
+      NEPSE_ANALYSIS_STREAM: transactions.nepse.analysis
+      CORE_API_URL: http://core-api:8000
+    depends_on:
+      - redis
 
 volumes:
   pgdata:

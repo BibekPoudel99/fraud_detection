@@ -1,101 +1,188 @@
-"""
-Utility for loading the PaySim dataset with local Parquet caching.
+﻿
+"""Memory-efficient PaySim feature generation.
 
-On first run, reads the raw PaySim CSV and writes a Parquet copy
-alongside it. On every subsequent run, loads directly from the
-Parquet file, which is dramatically faster than re-parsing a
-~470MB / 6.3M-row CSV on every iteration during development.
-
-This is a development-speed convenience only — it has no effect
-on model results, evaluation, or the real-time pipeline, and is
-separate from the project's real-time architecture entirely.
-
-Usage:
-    from data_loader import load_paysim
-    df = load_paysim()
-
-Download the raw CSV first from:
-    https://www.kaggle.com/datasets/ealaxi/paysim1
-and place it at data/raw/paysim.csv (or pass a custom path).
-
-Requires: pandas, pyarrow
-    pip install pandas pyarrow
+Uses the team's existing feature implementation.
+Processes Parquet batches sequentially while preserving recipient state.
 """
 
+from __future__ import annotations
+
+import gc
+import hashlib
 from pathlib import Path
-import logging
 
-import pandas as pd
+import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
 
-logger = logging.getLogger(__name__)
+from shared.features.batch import build_feature_table
+from shared.features.core import (
+    FEATURE_NAMES,
+    FEATURE_SCHEMA_VERSION,
+    PAYSIM_COLUMN_MAP,
+    DictStore,
+)
 
-DEFAULT_CSV_PATH = Path("data/raw/paysim.csv")
-DEFAULT_PARQUET_PATH = Path("D:/Projects/fraud_detection/data/cache/paysim.parquet")
+ROOT = Path(__file__).resolve().parent.parent
 
+INPUT = ROOT / "data" / "cache" / "paysim.parquet"
+OUTPUT = ROOT / "data" / "cache" / (
+    f"features_v{FEATURE_SCHEMA_VERSION}_chunked.parquet"
+)
 
-def load_paysim(
-    csv_path: Path = DEFAULT_CSV_PATH,
-    parquet_path: Path = DEFAULT_PARQUET_PATH,
-    force_rebuild: bool = False,
-) -> pd.DataFrame:
-    """
-    Load the PaySim dataset, using a local Parquet cache when available.
+BATCH_SIZE = 5_000
 
-    Parameters
-    ----------
-    csv_path : Path
-        Path to the original PaySim CSV, as downloaded from Kaggle
-        (https://www.kaggle.com/datasets/ealaxi/paysim1).
-    parquet_path : Path
-        Path where the Parquet cache is stored/read.
-    force_rebuild : bool
-        If True, ignore any existing Parquet cache and rebuild it
-        from the CSV (use this if the raw CSV changes).
+EXPECTED_ROWS = 6_362_620
+EXPECTED_SCORED_ROWS = 2_770_409
 
-    Returns
-    -------
-    pd.DataFrame
-        The loaded PaySim dataset.
+def main():
+    if not INPUT.is_file():
+        raise FileNotFoundError(INPUT)
 
-    Raises
-    ------
-    FileNotFoundError
-        If no Parquet cache exists and the raw CSV is not found either.
-    """
-    parquet_path.parent.mkdir(parents=True, exist_ok=True)
+    parquet = pq.ParquetFile(INPUT)
 
-    if parquet_path.exists() and not force_rebuild:
-        logger.info("Loading PaySim from Parquet cache: %s", parquet_path)
-        return pd.read_parquet(parquet_path)
-
-    if not csv_path.exists():
-        raise FileNotFoundError(
-            f"Raw PaySim CSV not found at {csv_path}. Download it from "
-            f"https://www.kaggle.com/datasets/ealaxi/paysim1 and place "
-            f"it at this path before running this loader (or pass a "
-            f"custom csv_path)."
+    if parquet.metadata.num_rows != EXPECTED_ROWS:
+        raise ValueError(
+            f"Unexpected input row count: {parquet.metadata.num_rows}"
         )
 
-    logger.info("No Parquet cache found. Reading CSV: %s (slow — one-time cost)", csv_path)
-    df = pd.read_csv(csv_path)
+    store = DictStore()
+    hasher = hashlib.sha256()
 
-    # Dtype tightening — reduces Parquet size and speeds up every
-    # subsequent load. Safe because 'type' has low cardinality and
-    # the fraud flags are strictly 0/1.
-    if "type" in df.columns:
-        df["type"] = df["type"].astype("category")
-    for col in ("isFraud", "isFlaggedFraud"):
-        if col in df.columns:
-            df[col] = df[col].astype("int8")
+    total_rows = 0
+    total_features = 0
+    previous_step = None
 
-    logger.info("Writing Parquet cache: %s", parquet_path)
-    df.to_parquet(parquet_path, engine="pyarrow", index=False)
+    writer = None
+    temporary = OUTPUT.with_suffix(".tmp.parquet")
 
-    return df
+    schema = pa.schema(
+        [("row_index", pa.int64())]
+        + [(name, pa.float64()) for name in FEATURE_NAMES]
+    )
+
+    print("Feature schema:", FEATURE_SCHEMA_VERSION)
+    print("Input rows:", EXPECTED_ROWS)
+    print("Batch size:", BATCH_SIZE)
+    print("Starting sequential processing...")
+
+    try:
+        for batch in parquet.iter_batches(
+            batch_size=BATCH_SIZE,
+            columns=list(PAYSIM_COLUMN_MAP),
+        ):
+            frame = batch.to_pandas()
+
+            batch_rows = len(frame)
+
+            if batch_rows == 0:
+                continue
+
+            first_step = int(frame["step"].iloc[0])
+
+            if previous_step is not None and first_step < previous_step:
+                raise ValueError("Input is not chronologically ordered")
+
+            if not frame["step"].is_monotonic_increasing:
+                raise ValueError("Batch is not chronologically ordered")
+
+            previous_step = int(frame["step"].iloc[-1])
+
+            start = total_rows
+            frame.index = range(start, start + batch_rows)
+
+            features, store = build_feature_table(
+                frame,
+                store=store,
+                validate=True,
+            )
+
+            if not features.empty:
+                indices = features.index.to_numpy(dtype="int64")
+                values = features.to_numpy(dtype="float64")
+
+                hasher.update(
+                    np.ascontiguousarray(indices).tobytes()
+                )
+                hasher.update(
+                    np.ascontiguousarray(values).tobytes()
+                )
+
+                arrays = [
+                    pa.array(indices, type=pa.int64())
+                ]
+
+                for i in range(len(FEATURE_NAMES)):
+                    arrays.append(
+                        pa.array(values[:, i], type=pa.float64())
+                    )
+
+                table = pa.Table.from_arrays(
+                    arrays,
+                    schema=schema,
+                )
+
+                if writer is None:
+                    writer = pq.ParquetWriter(
+                        temporary,
+                        schema,
+                        compression="snappy",
+                    )
+
+                writer.write_table(table)
+                total_features += len(features)
+
+            total_rows += batch_rows
+
+            if total_rows % 100_000 < BATCH_SIZE:
+                print(
+                    f"Processed {total_rows:,} / {EXPECTED_ROWS:,} "
+                    f"| Features: {total_features:,} "
+                    f"| State accounts: {len(store.data):,}"
+                )
+
+            del frame, features, batch
+            gc.collect()
+
+        if total_rows != EXPECTED_ROWS:
+            raise ValueError(
+                f"Processed {total_rows:,} rows; "
+                f"expected {EXPECTED_ROWS:,}"
+            )
+
+        if total_features != EXPECTED_SCORED_ROWS:
+            raise ValueError(
+                f"Generated {total_features:,} features; "
+                f"expected {EXPECTED_SCORED_ROWS:,}"
+            )
+
+        if writer is None:
+            raise RuntimeError("No feature batches were generated")
+
+        writer.close()
+        writer = None
+
+        temporary.replace(OUTPUT)
+
+        print("\n===== FEATURE GENERATION COMPLETE =====")
+        print("Schema:", FEATURE_SCHEMA_VERSION)
+        print("Input rows:", total_rows)
+        print("Feature rows:", total_features)
+        print("State accounts:", len(store.data))
+        print("Features SHA-256:", hasher.hexdigest())
+        print("Output:", OUTPUT)
+        print(
+            "Output size (MB):",
+            round(OUTPUT.stat().st_size / 1_000_000, 2),
+        )
+
+    except Exception:
+        if writer is not None:
+            writer.close()
+
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
-    _df = load_paysim()
-    print(_df.shape)
-    print(_df.dtypes)
+    main()

@@ -1,0 +1,285 @@
+﻿"""Tests for analyst review decisions and investigation notes."""
+
+import pytest
+from sqlalchemy import select
+
+from app.constants import RoleName
+from app.deps import CurrentUser
+from app.models import (
+    AuditLog,
+    FraudPrediction,
+    InvestigationNote,
+    ModelVersion,
+    Role,
+    Transaction,
+    User,
+)
+
+
+async def create_review_user(db_session, role_name, email):
+    role = await db_session.scalar(
+        select(Role).where(Role.name == role_name.value)
+    )
+
+    if role is None:
+        role = Role(name=role_name.value)
+        db_session.add(role)
+        await db_session.flush()
+
+    user = User(
+        email=email,
+        password_hash="test-only-password-hash",
+        role_id=role.id,
+    )
+    db_session.add(user)
+    await db_session.flush()
+
+    return CurrentUser(
+        id=user.id,
+        email=user.email,
+        role=role_name.value,
+    )
+
+
+async def create_prediction(db_session, source="replay", risk_tier="HIGH_RISK"):
+    model = await db_session.get(ModelVersion, "review-test-v1")
+
+    if model is None:
+        model = ModelVersion(
+            version="review-test-v1",
+            algorithm="test",
+            hyperparameters={},
+            library_versions={},
+            feature_schema_version="1.0.0",
+            threshold_review=0.5,
+            threshold_high_risk=0.9,
+            metrics={},
+            artifact_path="test-only",
+        )
+        db_session.add(model)
+        await db_session.flush()
+
+    transaction = Transaction(
+        transaction_id=f"review-test-{source}-{risk_tier}",
+        step=1,
+        type="TRANSFER",
+        amount=2500.0,
+        name_orig="ORIGIN_001",
+        oldbalance_org=3000.0,
+        newbalance_orig=500.0,
+        name_dest="DEST_001",
+        oldbalance_dest=0.0,
+        newbalance_dest=2500.0,
+        source=source,
+        owner_user_id=None,
+    )
+    db_session.add(transaction)
+    await db_session.flush()
+
+    prediction = FraudPrediction(
+        transaction_id=transaction.transaction_id,
+        model_version=model.version,
+        fraud_probability=0.95 if risk_tier == "HIGH_RISK" else 0.70,
+        risk_tier=risk_tier,
+        threshold_review=0.5,
+        threshold_high_risk=0.9,
+        features={"amount": 2500.0},
+        inference_ms=2.5,
+        event_ingested_at=transaction.created_at,
+        decision_written_at=transaction.created_at,
+    )
+    db_session.add(prediction)
+    await db_session.flush()
+
+    return prediction, transaction
+
+
+@pytest.mark.anyio
+async def test_analyst_can_view_review_queue(make_client, db_session):
+    analyst = await create_review_user(
+        db_session,
+        RoleName.FRAUD_ANALYST,
+        "review-queue@example.com",
+    )
+    prediction, _ = await create_prediction(db_session)
+
+    async with make_client(analyst) as client:
+        response = await client.get("/api/reviews")
+
+    assert response.status_code == 200
+    ids = {item["prediction_id"] for item in response.json()["items"]}
+    assert prediction.id in ids
+
+
+@pytest.mark.anyio
+async def test_admin_can_view_review_detail(make_client, db_session):
+    admin = await create_review_user(
+        db_session,
+        RoleName.ADMIN,
+        "review-admin@example.com",
+    )
+    prediction, transaction = await create_prediction(db_session)
+
+    async with make_client(admin) as client:
+        response = await client.get(f"/api/reviews/{prediction.id}")
+
+    assert response.status_code == 200
+    assert response.json()["transaction"]["transaction_id"] == transaction.transaction_id
+
+
+@pytest.mark.anyio
+async def test_customer_cannot_access_review_queue(make_client, db_session):
+    customer = await create_review_user(
+        db_session,
+        RoleName.CUSTOMER,
+        "review-customer@example.com",
+    )
+
+    async with make_client(customer) as client:
+        response = await client.get("/api/reviews")
+
+    assert response.status_code == 403
+
+
+@pytest.mark.anyio
+async def test_anonymous_user_cannot_access_review_queue(make_client):
+    async with make_client() as client:
+        response = await client.get("/api/reviews")
+
+    assert response.status_code == 401
+
+
+@pytest.mark.anyio
+async def test_analyst_can_record_decision_and_audit_log(
+    make_client,
+    db_session,
+):
+    analyst = await create_review_user(
+        db_session,
+        RoleName.FRAUD_ANALYST,
+        "review-decision@example.com",
+    )
+    prediction, _ = await create_prediction(db_session)
+
+    async with make_client(analyst) as client:
+        response = await client.post(
+            f"/api/reviews/{prediction.id}/decision",
+            json={"review_status": "CONFIRMED_FRAUD"},
+        )
+
+    assert response.status_code == 201
+    assert response.json()["actor_user_id"] == analyst.id
+    assert response.json()["review_status"] == "CONFIRMED_FRAUD"
+
+    audit = await db_session.scalar(
+        select(AuditLog).where(
+            AuditLog.prediction_id == prediction.id
+        )
+    )
+    assert audit is not None
+    assert audit.actor_user_id == analyst.id
+    assert audit.review_status == "CONFIRMED_FRAUD"
+
+
+@pytest.mark.anyio
+async def test_invalid_review_decision_is_rejected(make_client, db_session):
+    analyst = await create_review_user(
+        db_session,
+        RoleName.FRAUD_ANALYST,
+        "review-invalid@example.com",
+    )
+    prediction, _ = await create_prediction(db_session)
+
+    async with make_client(analyst) as client:
+        response = await client.post(
+            f"/api/reviews/{prediction.id}/decision",
+            json={"review_status": "APPROVE"},
+        )
+
+    assert response.status_code == 422
+
+
+@pytest.mark.anyio
+async def test_analyst_can_add_and_list_investigation_notes(
+    make_client,
+    db_session,
+):
+    analyst = await create_review_user(
+        db_session,
+        RoleName.FRAUD_ANALYST,
+        "review-note@example.com",
+    )
+    prediction, transaction = await create_prediction(db_session)
+
+    async with make_client(analyst) as client:
+        created = await client.post(
+            f"/api/reviews/{prediction.id}/notes",
+            json={"body": "Verified unusual transfer activity."},
+        )
+        listed = await client.get(
+            f"/api/reviews/{prediction.id}/notes"
+        )
+
+    assert created.status_code == 201
+    assert created.json()["author_user_id"] == analyst.id
+    assert created.json()["body"] == "Verified unusual transfer activity."
+
+    assert listed.status_code == 200
+    assert listed.json()["transaction_id"] == transaction.transaction_id
+    assert len(listed.json()["items"]) == 1
+
+
+@pytest.mark.anyio
+async def test_empty_investigation_note_is_rejected(
+    make_client,
+    db_session,
+):
+    analyst = await create_review_user(
+        db_session,
+        RoleName.FRAUD_ANALYST,
+        "review-empty-note@example.com",
+    )
+    prediction, _ = await create_prediction(db_session)
+
+    async with make_client(analyst) as client:
+        response = await client.post(
+            f"/api/reviews/{prediction.id}/notes",
+            json={"body": "   "},
+        )
+
+    assert response.status_code == 422
+
+
+@pytest.mark.anyio
+async def test_customer_transaction_cannot_be_reviewed(
+    make_client,
+    db_session,
+):
+    analyst = await create_review_user(
+        db_session,
+        RoleName.FRAUD_ANALYST,
+        "review-customer-source@example.com",
+    )
+    prediction, _ = await create_prediction(
+        db_session,
+        source="customer_submit",
+    )
+
+    async with make_client(analyst) as client:
+        detail = await client.get(
+            f"/api/reviews/{prediction.id}"
+        )
+        decision = await client.post(
+            f"/api/reviews/{prediction.id}/decision",
+            json={"review_status": "CONFIRMED_FRAUD"},
+        )
+
+    assert detail.status_code == 404
+    assert decision.status_code == 404
+
+    audit = await db_session.scalar(
+        select(AuditLog).where(
+            AuditLog.prediction_id == prediction.id
+        )
+    )
+    assert audit is None

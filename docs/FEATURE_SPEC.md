@@ -1,6 +1,6 @@
 # FEATURE_SPEC.md — features, shared function, and state handling
 
-**Status:** Schema frozen at `1.0.0` (reported done by Bibek, 6 Dec 2026), after the S1-09 real-data parity run (all gates passed in two runs with an identical features hash). **Owner:** Bibek. **Feature schema version:** `1.0.0` (was `0.2.0` before the label-only freeze in section 9).
+**Status:** Frozen feature schema `1.0.0`. S1-09 real-data parity verification completed in two runs with an identical features hash. Historical EDA and schema decisions are retained below. **Owner:** Bibek.
 **Feeds:** `docs/API_CONTRACT.md` (feature names and `feature_schema_version`), the EDA/split notebook, the model-training notebook, the Flow A fraud consumer, and Flow C batch scoring.
 
 **Read this first.** The gates in section 7 were pre-registered (keep/drop rule fixed before the numbers were seen) and have now been run on the real data (results in section 9). **Gate G2 failed**, so the four origin-side "transfer-then-cash-out" features were dropped and the schema went from 0.1.0 (16 features) to 0.2.0 (12 features). Everything else survived. The real-data parity run (S1-09, section 6.2) has since passed: on the real replay pool the primed stream features equal the batch features exactly. The baseline model comparison (S1-11, 9 Dec 2026) is summarised in sections 3, 6.1 and 10; the full tables are in `docs/results/baseline_metrics.md`.
@@ -163,7 +163,7 @@ After the batch pass over the rows *before* the replay pool, copy `store.get(nam
 
 | Gate | Requirement |
 |---|---|
-| F1 | Schema is the pre-registered version (`0.2.0` until the freeze), 12 features, no `orig_inbound` names. |
+| F1 | Schema is the pre-registered 12-feature schema evaluated at gate time (`0.2.0`); the current frozen version is `1.0.0`. No `orig_inbound` names. |
 | F2 | The frame has exactly 6,362,620 rows (the `data_loader.py` run on the real CSV). |
 | F3 | One feature row per `TRANSFER`/`CASH_OUT` row; columns equal `FEATURE_NAMES` in order; all values finite; ratio within `[0, 10]`; flags 0/1; count a non-negative integer; log features non-negative. |
 | F4a, F4b | Features for a prefix (first 1M rows; all rows before the replay pool) equal the same rows from the full pass, maximum absolute difference exactly `0.0` (test 3 on real data). |
@@ -172,7 +172,7 @@ After the batch pass over the rows *before* the replay pool, copy `store.get(nam
 | F7 | **Priming parity:** primed JSON-backed stream features equal the batch features on the whole replay pool, maximum absolute difference exactly `0.0` (test 6 on real data). |
 | F8 | **Control:** the same stream from an empty store differs, so F7 could have failed. |
 
-Also required, checked later: the model artifact stores the same `FEATURE_SCHEMA_VERSION` string as the feature file name (S1-11); the parity test is repeated against the real Redis-backed store once it exists (the JSON store used in S1-09 has the same layout).
+The deployed model artifact and inference-service use feature schema `1.0.0`. This schema alignment is verified in the current implementation. A separate parity test against the real Redis-backed store, and measurement of Redis state memory, remain follow-up validation items; S1-09 used a JSON-backed store.
 
 **Cost.** Measured, see section 6.2. State memory grows with distinct *recipients of transfers*.
 
@@ -298,7 +298,7 @@ Run these first in the EDA notebook. Record the numbers in this file (section 9)
 
 ## 9. Change policy and freeze
 
-- **Freeze:** gates G1 to G7 are run and recorded below, and the real-data parity run (S1-09, section 6.2) has passed twice with an identical features hash. The version became `1.0.0` at the freeze step below (done, 6 Dec 2026).
+- **Freeze completed:** gates G1 to G7 are recorded below, and the real-data parity run (S1-09, section 6.2) passed twice with an identical features hash. The current frozen schema is `1.0.0`. The API contract documents the implemented version.
 - **Any** change to `FEATURE_NAMES`, a formula, `window_steps` or `ratio_clip` bumps `FEATURE_SCHEMA_VERSION`: MAJOR for a removed/renamed/redefined feature, MINOR for an added one, PATCH for no change in output (refactor only). The model artifact stores the version; `/predict` returns 409 on a mismatch (`API_CONTRACT.md`).
 - Changes go through a PR that updates this file and `shared/features/` together.
 
@@ -313,20 +313,31 @@ Run these first in the EDA notebook. Record the numbers in this file (section 9)
 | G5 | 0 self-transfers | Informational. |
 | G6 | 8,213 frauds: 0.1291% of all rows, 0.2965% of scoped rows. Fraud is roughly 11 per step in every split while volume per step falls, so **base rates differ strongly between splits** (the replay pool is the most inflated, 2.07%) | Every metric states its split's base rate; precision and PR-AUC are not comparable across splits. |
 | G7 | 16 flagged rows in total; R1 on train: TP 3, FP 0, FN 3,630 | R1 is expected to be near-useless as a detector (documented rule and observed behaviour do not match). Report it as is. |
-| S1-09 (6 Nov 2026, `notebooks/02_features_and_parity.ipynb`, two runs) | F1 to F8 all PASS: primed replay features equal batch features exactly (max abs diff `0.0`, 133,794 rows); prefix property holds; trusted path equals validated path; cache reads back identical; the cold-start control differs on 55,474 rows. Features hash `5f102f58ba3618731f95a07f6834a068e618736a9f274e26ef52156ca83adea9` in both runs. | Schema may be frozen at `1.0.0` (below). Details and caveats: section 6.2. |
+| S1-09 (6 Nov 2026, `notebooks/02_features_and_parity.ipynb`, two runs) | F1 to F8 all PASS: primed replay features equal batch features exactly (max abs diff `0.0`, 133,794 rows); prefix property holds; trusted path equals validated path; cache reads back identical; the cold-start control differs on 55,474 rows. Features hash `5f102f58ba3618731f95a07f6834a068e618736a9f274e26ef52156ca83adea9` in both runs. | Real-data parity verified; schema `1.0.0` subsequently frozen. Details and caveats: section 6.2. |
 
 **Freezing at 1.0.0 (done 6 Dec 2026; steps kept as the record).** The move from `0.2.0` to `1.0.0` changes **no feature output**, so it is a declared promotion ("parity verified on real data"), not a MAJOR/MINOR/PATCH change under the rules above. The proof is the hash: the `1.0.0` run must reproduce `5f102f58ba3618731f95a07f6834a068e618736a9f274e26ef52156ca83adea9` exactly. If it does not, something other than the label changed; stop and find it.
 
-1. After a teammate has reviewed the S1-09 PR, set `FEATURE_SCHEMA_VERSION = "1.0.0"` in `shared/features/core.py` (and the comment on that line).
-2. Search for every other mention instead of trusting a list:
-   ```powershell
-   Get-ChildItem -Recurse -File -Include *.py,*.md,*.ipynb,*.txt |
-     Where-Object { $_.FullName -notmatch '\\(\.venv|\.git|data)\\' } |
-     Select-String -Pattern '0\.2\.0' | Select-Object Path, LineNumber, Line
-   ```
-   Typical hits: hard-coded versions in tests; `EXPECTED_SCHEMA_VERSION` in the notebook's config cell; this file (the status line, the section 3 heading, the section 9 freeze bullet, Appendix A); `PROJECT_CONTEXT.md`; the S1-09 card in `docs/SPRINT1_ISSUES.md`. Keep every "dropped in 0.2.0" note: that is history and stays true.
-3. Re-run the notebook with `EXPECTED_SCHEMA_VERSION = "1.0.0"`. All gates PASS, the features hash equals the one above, the cache is now `features_v1.0.0.parquet`. Commit the new `docs/results/s1_09_feature_run.json`; delete the stale `features_v0.2.0.parquet` (gitignored) so nothing trains on an old name.
-4. After merging, tag `feature-schema-1.0.0`. From then on any change to `FEATURE_NAMES`, a formula, `window_steps` or `ratio_clip` bumps the version under the rules above, and the model artifact and `/predict` enforce it (409 on mismatch).
+The promotion from `0.2.0` to `1.0.0` changed no feature output. It records the completed real-data parity verification, rather than a change to feature formulas.
+
+The S1-09 parity result was reproduced in two runs:
+
+- Replay rows: 133,794.
+- Maximum absolute difference between primed replay and batch features: `0.0`.
+- Feature arrays: bitwise equal.
+- Features hash: `5f102f58ba3618731f95a07f6834a068e618736a9f274e26ef52156ca83adea9`.
+
+The implementation and runtime now use schema `1.0.0`:
+
+1. `shared/features/core.py` declares `FEATURE_SCHEMA_VERSION = "1.0.0"`.
+2. The model artifact and inference-service expect schema `1.0.0`.
+3. Core-api model registration uses schema `1.0.0`.
+4. The recorded S1-09 result and current API contract use schema `1.0.0`.
+
+The model loader checks schema compatibility at inference time. A schema mismatch is rejected rather than silently scored.
+
+The historical `0.2.0` references below remain valid when describing the intermediate 12-feature schema created after G2. They are not the current schema version.
+
+Any future change to `FEATURE_NAMES`, a feature formula, `window_steps`, or `ratio_clip` requires a deliberate schema-version change and a compatible model artifact. Do not modify the frozen schema casually.
 
 ## 10. Decisions
 

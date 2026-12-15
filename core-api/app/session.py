@@ -1,0 +1,147 @@
+
+"""Resolve authenticated users from opaque server-side Redis sessions."""
+
+import re
+
+from fastapi import Request
+from fastapi.responses import JSONResponse
+from redis.exceptions import RedisError
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.responses import Response
+
+from app.config import get_settings
+from app.constants import SESSION_COOKIE_NAME
+from app.db import get_sessionmaker
+from app.deps import CurrentUser
+from app.models import User
+
+
+SESSION_KEY_PREFIX = "auth:session:"
+SESSION_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{40,100}$")
+
+CSRF_PROTECTED_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+CSRF_EXEMPT_PREFIXES = ("/internal/",)
+
+
+def _clear_cookie(response: Response) -> None:
+    """Expire an invalid browser-side session cookie."""
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        path="/",
+        httponly=True,
+        secure=get_settings().session_cookie_secure,
+        samesite="lax",
+    )
+
+
+class RedisSessionMiddleware(BaseHTTPMiddleware):
+    """Load the current user from Redis; never trust browser-supplied identity."""
+
+    async def dispatch(self, request: Request, call_next) -> Response:
+        request.state.user = None
+
+        session_id = request.cookies.get(SESSION_COOKIE_NAME)
+        redis = getattr(request.app.state, "redis", None)
+        clear_cookie = False
+
+        if session_id is not None:
+            if not SESSION_ID_PATTERN.fullmatch(session_id):
+                clear_cookie = True
+            else:
+                if redis is None:
+                    return JSONResponse(
+                        {"detail": "Session service unavailable"},
+                        status_code=503,
+                    )
+
+                session_key = f"{SESSION_KEY_PREFIX}{session_id}"
+
+                try:
+                    stored_user_id = await redis.get(session_key)
+
+                    if stored_user_id is not None:
+                        try:
+                            user_id = int(stored_user_id)
+                        except (TypeError, ValueError):
+                            await redis.delete(session_key)
+                            clear_cookie = True
+                        else:
+                            async with get_sessionmaker()() as db:
+                                user = await db.scalar(
+                                    select(User).where(
+                                        User.id == user_id,
+                                        User.is_active.is_(True),
+                                        User.deleted_at.is_(None),
+                                    )
+                                )
+
+                            if user is None:
+                                await redis.delete(session_key)
+                                clear_cookie = True
+                            else:
+                                request.state.user = CurrentUser(
+                                    id=user.id,
+                                    email=user.email,
+                                    role=user.role.name,
+                                )
+                                await redis.expire(
+                                    session_key,
+                                    request.app.state.session_idle_timeout_seconds,
+                                )
+
+                except RedisError:
+                    return JSONResponse(
+                        {"detail": "Session service unavailable"},
+                        status_code=503,
+                    )
+                except SQLAlchemyError:
+                    return JSONResponse(
+                        {"detail": "Authentication service unavailable"},
+                        status_code=503,
+                    )
+
+        # Protect authenticated browser-session requests that change state.
+        # Public login/registration requests have no authenticated session.
+        # Internal service requests use X-Internal-Token authentication.
+                # Protect authenticated browser-session requests that change state.
+        # Public login/registration requests have no authenticated session.
+        # Internal service requests use X-Internal-Token authentication.
+        if (
+            request.state.user is not None
+            and request.method.upper() in CSRF_PROTECTED_METHODS
+            and not request.url.path.startswith(CSRF_EXEMPT_PREFIXES)
+        ):
+            origin = request.headers.get("origin")
+            allowed_origins = get_settings().cors_allowed_origins
+
+            if origin not in allowed_origins:
+                return JSONResponse(
+                    {"detail": "Cross-origin request rejected"},
+                    status_code=403,
+                )
+
+        response = await call_next(request)
+
+        if clear_cookie:
+            _clear_cookie(response)
+
+        elif (
+            request.state.user is not None
+            and session_id is not None
+            and request.url.path != "/api/auth/logout"
+        ):
+            settings = get_settings()
+
+            response.set_cookie(
+                key=SESSION_COOKIE_NAME,
+                value=session_id,
+                max_age=settings.session_idle_timeout_seconds,
+                httponly=True,
+                secure=settings.session_cookie_secure,
+                samesite="lax",
+                path="/",
+            )
+
+        return response
