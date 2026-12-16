@@ -1,0 +1,190 @@
+{
+  "scored_rows": 133794,
+  "fraud": 2764,
+  "base_rate_scored": 0.020658624452516556,
+  "pr_auc": 0.9999956036408062,
+  "review": {
+    "tp": 2709,
+    "fp": 0,
+    "fn": 55,
+    "tn": 131030,
+    "precision": 1.0,
+    "recall": 0.9801013024602026,
+    "f1": 0.9899506669102869,
+    "flagged": 2709,
+    "flagged_per_1000": 20.247544732947667
+  },
+  "high_risk": {
+    "tp": 2563,
+    "fp": 0,
+    "fn": 201,
+    "tn": 131030,
+    "precision": 1.0,
+    "recall": 0.9272793053545586,
+    "f1": 0.9622676928853013,
+    "flagged": 2563,
+    "flagged_per_1000": 19.15631493191025
+  },
+  "tiers": {
+    "APPROVE": {
+      "rows": 131085,
+      "share_of_rows": 0.9797524552670523,
+      "fraud": 55,
+      "share_of_all_fraud": 0.019898697539797394,
+      "fraud_rate_in_tier": 0.00041957508486859674
+    },
+    "REVIEW": {
+      "rows": 146,
+      "share_of_rows": 0.0010912298010374156,
+      "fraud": 146,
+      "share_of_all_fraud": 0.052821997105643996,
+      "fraud_rate_in_tier": 1.0
+    },
+    "HIGH_RISK": {
+      "rows": 2563,
+      "share_of_rows": 0.01915631493191025,
+      "fraud": 2563,
+      "share_of_all_fraud": 0.9272793053545586,
+      "fraud_rate_in_tier": 1.0
+    }
+  },
+  "recall_at_review_by_type": {
+    "CASH_OUT": 0.9645441389290883,
+    "TRANSFER": 0.9956584659913169
+  },
+  "rules": {
+    "R1 isFlaggedFraud=1": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 2754,
+      "tn": 131030,
+      "precision": 1.0,
+      "recall": 0.00361794500723589,
+      "f1": 0.0072098053352559486,
+      "flagged": 10,
+      "flagged_per_1000": 0.07474176719434354
+    },
+    "R2 drained": {
+      "tp": 2682,
+      "fp": 63392,
+      "fn": 82,
+      "tn": 67638,
+      "precision": 0.04059085268032812,
+      "recall": 0.9703328509406657,
+      "f1": 0.07792207792207793,
+      "flagged": 66074,
+      "flagged_per_1000": 493.8487525599055
+    },
+    "R3 drained & amount>200,000": {
+      "tp": 1792,
+      "fp": 29674,
+      "fn": 972,
+      "tn": 101356,
+      "precision": 0.05695035911777792,
+      "recall": 0.6483357452966715,
+      "f1": 0.10470347648261759,
+      "flagged": 31466,
+      "flagged_per_1000": 235.1824446537214
+    }
+  },
+  "bootstrap_95": {
+    "pr_auc": {
+      "low": 0.9999849512218212,
+      "high": 1.0
+    },
+    "precision_review": {
+      "low": 1.0,
+      "high": 1.0
+    },
+    "recall_review": {
+      "low": 0.9757286546234865,
+      "high": 0.9860515527000772
+    },
+    "precision_high_risk": {
+      "low": 1.0,
+      "high": 1.0
+    },
+    "recall_high_risk": {
+      "low": 0.9165973966778241,
+      "high": 0.936094045647409
+    }
+  },
+  "model_version": "xgb-0001",
+  "thresholds": {
+    "review": 0.6987002789974213,
+    "high_risk": 0.7088562846183777
+  },
+  "replay_rows_all_types": 321870,
+  "fraud_all_rows": 2764,
+  "base_rate_all_rows": 0.00858731786124833,
+  "reference": {
+    "validation": {
+      "review": {
+        "tp": 561,
+        "fp": 0,
+        "fn": 9,
+        "tn": 423278,
+        "precision": 1.0,
+        "recall": 0.9842105263157894,
+        "f1": 0.9920424403183024,
+        "flagged": 561,
+        "flagged_per_1000": 1.323587701251392
+      },
+      "high_risk": {
+        "tp": 530,
+        "fp": 0,
+        "fn": 40,
+        "tn": 423278,
+        "precision": 1.0,
+        "recall": 0.9298245614035088,
+        "f1": 0.9636363636363636,
+        "flagged": 530,
+        "flagged_per_1000": 1.2504482739095146
+      }
+    },
+    "test": {
+      "review": {
+        "tp": 1226,
+        "fp": 0,
+        "fn": 20,
+        "tn": 273037,
+        "precision": 1.0,
+        "recall": 0.9839486356340289,
+        "f1": 0.9919093851132686,
+        "flagged": 1226,
+        "flagged_per_1000": 4.469835899417754
+      },
+      "high_risk": {
+        "tp": 1154,
+        "fp": 0,
+        "fn": 92,
+        "tn": 273037,
+        "precision": 1.0,
+        "recall": 0.9261637239165329,
+        "f1": 0.9616666666666667,
+        "flagged": 1154,
+        "flagged_per_1000": 4.207333301735798
+      },
+      "pr_auc": 0.9999999999999999
+    },
+    "base_rates": {
+      "validation": 0.0013448217285441952,
+      "test": 0.004542753287662743
+    }
+  },
+  "run": {
+    "started_utc": "2026-12-16T13:38:46.282351+00:00",
+    "finished_utc": "2026-12-16T13:40:55.936900+00:00",
+    "seed": 42,
+    "bootstrap_b": 200,
+    "git_head": "085e62a4312481a1f3823f1a9304e42e03aa5ab9",
+    "this_script_modified_since_commit": false,
+    "script_sha256": "106c62309d230ea7e2fb0cfbdf3431550b07f522934d9486fe1a637aef094e4c"
+  },
+  "db_consistency": {
+    "stored_predictions_compared": 1245,
+    "not_in_offline_scored_rows": 0,
+    "max_abs_diff_offline_vs_stored": 0.0,
+    "tier_mismatches": 0
+  }
+}
