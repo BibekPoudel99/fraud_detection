@@ -9,6 +9,7 @@ from app.routers.batch_uploads import (
     MAX_UPLOAD_ROWS,
     REQUIRED_COLUMNS,
     _read_csv,
+    _validate_rows,
 )
 
 
@@ -107,6 +108,42 @@ def test_row_limit_is_enforced(monkeypatch):
         _read_csv(frame.to_csv(index=False).encode())
 
     assert exc.value.status_code == 413
+
+
+def test_validate_rows_reports_bad_rows_and_caps_details():
+    rows = [
+        {
+            "step": 1,
+            "type": "TRANSFER",
+            "amount": 100.0,
+            "nameOrig": "C1",
+            "oldbalanceOrg": 200.0,
+            "newbalanceOrig": 100.0,
+            "nameDest": "C2",
+            "oldbalanceDest": 0.0,
+            "newbalanceDest": 100.0,
+        },
+        {
+            "step": 2,
+            "type": "INVALID_TYPE",
+            "amount": -50.0,
+            "nameOrig": "C3",
+            "oldbalanceOrg": 200.0,
+            "newbalanceOrig": 100.0,
+            "nameDest": "C4",
+            "oldbalanceDest": 0.0,
+            "newbalanceDest": 100.0,
+        },
+    ]
+    valid_indices, rejected_details, rejected_count = _validate_rows(
+        pd.DataFrame(rows)
+    )
+
+    assert valid_indices == [0]
+    assert rejected_count == 1
+    assert len(rejected_details) == 1
+    assert rejected_details[0]["row"] == 2
+    assert rejected_details[0]["error"]
 
 
 # ---------------------------------------------------------------------------
@@ -216,17 +253,17 @@ def fake_inference_response(payload):
 
 
 @pytest.mark.anyio
-async def test_customer_batch_upload_persists_transactions_and_predictions(
+async def test_analyst_batch_upload_persists_transactions_and_predictions(
     make_client,
     db_session,
     monkeypatch,
 ):
     from app.routers import batch_uploads
 
-    customer = await create_batch_test_user(
+    analyst = await create_batch_test_user(
         db_session,
-        RoleName.CUSTOMER,
-        "batch-customer@example.com",
+        RoleName.FRAUD_ANALYST,
+        "batch-analyst@example.com",
     )
     await register_batch_test_model(db_session)
 
@@ -239,7 +276,7 @@ async def test_customer_batch_upload_persists_transactions_and_predictions(
         fake_request_inference,
     )
 
-    async with make_client(customer) as client:
+    async with make_client(analyst) as client:
         response = await client.post(
             "/api/batch-uploads",
             files={
@@ -258,6 +295,8 @@ async def test_customer_batch_upload_persists_transactions_and_predictions(
     assert body["total_rows"] == 2
     assert body["scored_rows"] == 2
     assert body["skipped_rows"] == 0
+    assert body["rejected_rows"] == 0
+    assert body["rejected"] == []
     assert body["model_version"] == TEST_MODEL_VERSION
     assert body["risk_tier_counts"]["APPROVE"] == 2
 
@@ -279,22 +318,22 @@ async def test_customer_batch_upload_persists_transactions_and_predictions(
 
     assert len(transactions) == 2
     assert len(predictions) == 2
-    assert all(row.owner_user_id == customer.id for row in transactions)
+    assert all(row.owner_user_id == analyst.id for row in transactions)
     assert all(row.source == "batch_upload" for row in transactions)
 
 
 @pytest.mark.anyio
-async def test_batch_upload_is_rejected_for_analyst(
+async def test_batch_upload_is_rejected_for_customer(
     make_client,
     db_session,
 ):
-    analyst = await create_batch_test_user(
+    customer = await create_batch_test_user(
         db_session,
-        RoleName.FRAUD_ANALYST,
-        "batch-analyst@example.com",
+        RoleName.CUSTOMER,
+        "batch-customer-denied@example.com",
     )
 
-    async with make_client(analyst) as client:
+    async with make_client(customer) as client:
         response = await client.post(
             "/api/batch-uploads",
             files={
@@ -334,10 +373,10 @@ async def test_batch_upload_chunks_inference_at_500(
 ):
     from app.routers import batch_uploads
 
-    customer = await create_batch_test_user(
+    analyst = await create_batch_test_user(
         db_session,
-        RoleName.CUSTOMER,
-        "batch-chunk-customer@example.com",
+        RoleName.FRAUD_ANALYST,
+        "batch-chunk-analyst@example.com",
     )
     await register_batch_test_model(db_session)
 
@@ -353,7 +392,7 @@ async def test_batch_upload_chunks_inference_at_500(
         fake_request_inference,
     )
 
-    async with make_client(customer) as client:
+    async with make_client(analyst) as client:
         response = await client.post(
             "/api/batch-uploads",
             files={
@@ -379,10 +418,10 @@ async def test_inference_failure_does_not_persist_batch_rows(
     from fastapi import HTTPException
     from app.routers import batch_uploads
 
-    customer = await create_batch_test_user(
+    analyst = await create_batch_test_user(
         db_session,
-        RoleName.CUSTOMER,
-        "batch-failure-customer@example.com",
+        RoleName.FRAUD_ANALYST,
+        "batch-failure-analyst@example.com",
     )
     await register_batch_test_model(db_session)
 
@@ -398,7 +437,7 @@ async def test_inference_failure_does_not_persist_batch_rows(
         failed_inference,
     )
 
-    async with make_client(customer) as client:
+    async with make_client(analyst) as client:
         response = await client.post(
             "/api/batch-uploads",
             files={

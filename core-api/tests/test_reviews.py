@@ -283,3 +283,62 @@ async def test_customer_transaction_cannot_be_reviewed(
         )
     )
     assert audit is None
+
+
+@pytest.mark.anyio
+async def test_approve_prediction_decision_returns_422(
+    make_client,
+    db_session,
+):
+    analyst = await create_review_user(
+        db_session,
+        RoleName.FRAUD_ANALYST,
+        "review-approve-reject@example.com",
+    )
+    prediction, _ = await create_prediction(
+        db_session,
+        risk_tier="APPROVE",
+    )
+
+    async with make_client(analyst) as client:
+        response = await client.post(
+            f"/api/reviews/{prediction.id}/decision",
+            json={"review_status": "FALSE_POSITIVE"},
+        )
+
+    assert response.status_code == 422
+
+
+@pytest.mark.anyio
+async def test_review_detail_returns_chronological_history_and_disclaimer(
+    make_client,
+    db_session,
+):
+    analyst = await create_review_user(
+        db_session,
+        RoleName.FRAUD_ANALYST,
+        "review-history@example.com",
+    )
+    prediction, _ = await create_prediction(db_session)
+
+    async with make_client(analyst) as client:
+        first = await client.post(
+            f"/api/reviews/{prediction.id}/decision",
+            json={"review_status": "FALSE_POSITIVE"},
+        )
+        second = await client.post(
+            f"/api/reviews/{prediction.id}/decision",
+            json={"review_status": "CONFIRMED_FRAUD"},
+        )
+        detail = await client.get(f"/api/reviews/{prediction.id}")
+
+    assert first.status_code == 201
+    assert second.status_code == 201
+    assert detail.status_code == 200
+    body = detail.json()
+    assert [entry["review_status"] for entry in body["audit_history"]] == [
+        "FALSE_POSITIVE",
+        "CONFIRMED_FRAUD",
+    ]
+    assert body["review_status"] == "CONFIRMED_FRAUD"
+    assert "decision-support estimate" in body["disclaimer"]

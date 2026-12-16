@@ -47,6 +47,7 @@ CORE_API_URL = os.getenv(
 INTERNAL_API_TOKEN = os.environ["INTERNAL_API_TOKEN"]
 
 MAX_RETRIES = 3
+NON_RETRYABLE_STATUS_CODES = frozenset({400, 401, 403, 404, 409, 422})
 PENDING_MIN_IDLE_MS = 60_000
 XAUTOCLAIM_COUNT = 1
 RETRY_HASH = "fraud:paysim:retries"
@@ -199,13 +200,55 @@ async def process_message(
     )
 
 
+def _is_non_retryable(exc: Exception) -> bool:
+    """Return True for malformed payloads or permanent 4xx rejections (API_CONTRACT 6, 8)."""
+    if isinstance(exc, (KeyError, ValueError, TypeError)):
+        return True
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code in NON_RETRYABLE_STATUS_CODES
+    return False
+
+
+async def _move_to_dlq(
+    redis: Redis,
+    message_id: str,
+    fields: dict[str, str],
+    exc: Exception,
+) -> None:
+    """Dead-letter an event, advance recipient state if needed, and acknowledge."""
+    await redis.xadd(
+        DLQ_STREAM,
+        {
+            "source_message_id": message_id,
+            "transaction_id": fields.get("transaction_id", "unknown"),
+            "error": str(exc)[:1000],
+            "failed_at": datetime.now().astimezone().isoformat(),
+            "payload": json.dumps(fields),
+        },
+    )
+
+    # State advances on the dead-letter path too (FEATURE_SPEC section 5, step 5).
+    await advance_state_without_scoring(redis, fields)
+
+    await redis.xack(STREAM, GROUP, message_id)
+
+    # DLQ delivery and acknowledgement succeeded; cleanup is best-effort.
+    try:
+        await redis.hdel(RETRY_HASH, message_id)
+    except Exception:
+        logger.exception(
+            "Could not clear DLQ retry counter for message_id=%s",
+            message_id,
+        )
+
+
 async def handle_message(
     redis: Redis,
     http: httpx.AsyncClient,
     message_id: str,
     fields: dict[str, str],
 ) -> None:
-    """Process, acknowledge, retry, or dead-letter one PaySim message."""
+    """Process, acknowledge, retry with backoff, or dead-letter one PaySim message."""
     try:
         await process_message(
             redis,
@@ -227,6 +270,15 @@ async def handle_message(
             )
 
     except Exception as exc:
+        if _is_non_retryable(exc):
+            logger.error(
+                "Message %s failed with non-retryable error; moving to DLQ: %s",
+                message_id,
+                exc,
+            )
+            await _move_to_dlq(redis, message_id, fields, exc)
+            return
+
         attempts = await redis.hincrby(
             RETRY_HASH,
             message_id,
@@ -241,34 +293,15 @@ async def handle_message(
         )
 
         if attempts >= MAX_RETRIES:
-            await redis.xadd(
-                DLQ_STREAM,
-                {
-                    "source_message_id": message_id,
-                    "transaction_id": fields.get(
-                        "transaction_id", "unknown"
-                    ),
-                    "error": str(exc)[:1000],
-                    "failed_at": datetime.now()
-                    .astimezone()
-                    .isoformat(),
-                    "payload": json.dumps(fields),
-                },
+            await _move_to_dlq(redis, message_id, fields, exc)
+        else:
+            delay = min(2 ** (attempts - 1), 5)
+            logger.warning(
+                "Retrying PaySim message %s in %s seconds",
+                message_id,
+                delay,
             )
-
-            # State advances on the dead-letter path too (FEATURE_SPEC section 5, step 5).
-            await advance_state_without_scoring(redis, fields)
-
-            await redis.xack(STREAM, GROUP, message_id)
-
-            # DLQ delivery and acknowledgement succeeded.
-            try:
-                await redis.hdel(RETRY_HASH, message_id)
-            except Exception:
-                logger.exception(
-                    "Could not clear DLQ retry counter for message_id=%s",
-                    message_id,
-                )
+            await asyncio.sleep(delay)
 
 
 

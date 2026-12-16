@@ -90,7 +90,7 @@ git merge main    # resolve any conflicts locally, then keep working
 ## Running the tests
 Run the suites separately from the repo root (a bare `pytest` also collects `core-api/tests`, which need their own path):
 
-    $env:PYTHONPATH = ".;inference-service"
+    $env:PYTHONPATH = ".;inference-service;inference-service/tests"
     python -m pytest tests -q
     python -m pytest inference-service\tests -q -s
 

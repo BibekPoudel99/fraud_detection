@@ -1,14 +1,22 @@
 """Fixtures for inference-service tests (helpers live in inference_helpers.py)."""
 
 import dataclasses
+import sys
+from pathlib import Path
 
 import joblib
 import pytest
 from fastapi.testclient import TestClient
 
-from inference_app.config import Settings
-from inference_app.main import create_app
-from inference_helpers import TOKEN, FakeEstimator, make_artifact
+_TESTS_DIR = Path(__file__).resolve().parent
+_SERVICE_DIR = _TESTS_DIR.parent
+for _path in (_SERVICE_DIR, _TESTS_DIR):
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
+
+from inference_app.config import Settings  # noqa: E402
+from inference_app.main import create_app  # noqa: E402
+from inference_helpers import TOKEN, FakeEstimator, make_artifact  # noqa: E402
 
 
 @pytest.fixture
