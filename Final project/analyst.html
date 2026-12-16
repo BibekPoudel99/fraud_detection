@@ -1,0 +1,524 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>FraudGuard AI | Analyst Dashboard</title>
+
+    <!-- Existing dashboard theme -->
+    <link rel="stylesheet" href="style.css">
+
+    <!-- Icons -->
+    <link rel="stylesheet"
+          href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+
+    <!-- Analyst-specific styling -->
+    <style>
+        .main-content {
+            min-width: 0;
+        }
+
+        .analyst-welcome {
+            margin-bottom: 25px;
+        }
+
+        .analyst-welcome p {
+            color: #8fa3bf;
+            margin-top: 5px;
+        }
+
+        .analyst-stats {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 18px;
+            margin: 25px 0;
+        }
+
+        .analyst-stat {
+            background: #151f32;
+            border: 1px solid #25344c;
+            padding: 22px;
+            border-radius: 13px;
+        }
+
+        .analyst-stat p {
+            color: #91a4c0;
+            margin: 12px 0 8px;
+        }
+
+        .analyst-stat h2 {
+            color: #f1f5f9;
+            font-size: 28px;
+        }
+
+        .analyst-stat small {
+            color: #94a3b8;
+        }
+
+        .analyst-icon {
+            width: 43px;
+            height: 43px;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+        }
+
+        .icon-blue { background: #1e3a8a; color: #60a5fa; }
+        .icon-red { background: #7f1d1d; color: #f87171; }
+        .icon-orange { background: #78350f; color: #fbbf24; }
+        .icon-green { background: #064e3b; color: #34d399; }
+
+        .analyst-panels {
+            display: grid;
+            grid-template-columns: 1.5fr 1fr;
+            gap: 20px;
+            margin-bottom: 22px;
+        }
+
+        .analyst-panel {
+            background: #151f32;
+            border: 1px solid #25344c;
+            border-radius: 13px;
+            padding: 22px;
+            min-width: 0;
+        }
+
+        .analyst-panel h3 {
+            color: #f1f5f9;
+            margin-bottom: 20px;
+        }
+
+        .chart-container {
+            height: 260px;
+            position: relative;
+        }
+
+        .analyst-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+
+        .analyst-toolbar input,
+        .analyst-toolbar select {
+            background: #0b1424;
+            border: 1px solid #334155;
+            color: #e2e8f0;
+            padding: 11px 14px;
+            border-radius: 8px;
+            min-width: 160px;
+        }
+
+        .analyst-table {
+            width: 100%;
+            border-collapse: collapse;
+            min-width: 700px;
+        }
+
+        .analyst-table th,
+        .analyst-table td {
+            padding: 15px 12px;
+            text-align: left;
+            border-bottom: 1px solid #29364a;
+            color: #cbd5e1;
+            font-size: 13px;
+        }
+
+        .analyst-table th {
+            color: #8fa3bf;
+        }
+
+        .risk {
+            padding: 5px 10px;
+            border-radius: 20px;
+            font-size: 11px;
+            font-weight: 600;
+        }
+
+        .risk-high {
+            background: #7f1d1d;
+            color: #fca5a5;
+        }
+
+        .risk-medium {
+            background: #78350f;
+            color: #fcd34d;
+        }
+
+        .risk-low {
+            background: #064e3b;
+            color: #6ee7b7;
+        }
+
+        .status {
+            color: #93c5fd;
+            font-size: 12px;
+        }
+
+        .action-btn {
+            background: #2563eb;
+            color: white;
+            border: none;
+            padding: 7px 11px;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+
+        .action-btn:hover {
+            background: #1d4ed8;
+        }
+
+        .case-list {
+            display: grid;
+            gap: 12px;
+        }
+
+        .case-item {
+            background: #0d1728;
+            border: 1px solid #29364a;
+            border-radius: 9px;
+            padding: 15px;
+        }
+
+        .case-item strong {
+            color: #f1f5f9;
+        }
+
+        .case-item p {
+            color: #94a3b8;
+            font-size: 12px;
+            margin: 8px 0;
+        }
+
+        .case-item button {
+            margin-top: 10px;
+        }
+
+        .analyst-footer {
+            text-align: center;
+            color: #8293aa;
+            padding: 25px 10px;
+            font-size: 12px;
+        }
+
+        @media(max-width: 1100px) {
+            .analyst-stats {
+                grid-template-columns: repeat(2, 1fr);
+            }
+
+            .analyst-panels {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        @media(max-width: 600px) {
+            .analyst-stats {
+                grid-template-columns: 1fr;
+            }
+
+            .analyst-toolbar input,
+            .analyst-toolbar select {
+                width: 100%;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="app">
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+
+        <div class="brand">
+            <i class="fa-solid fa-shield-halved"></i>
+            <span>FraudGuard <b>AI</b></span>
+        </div>
+</a>
+        <p class="menu-label">ANALYST MENU</p>
+
+        <a href="analyst.html" class="nav-link active">
+            <i class="fa-solid fa-chart-pie"></i> Dashboard
+        </a>
+<a href="watchlist.html" class="nav-link">
+    <i class="fa-solid fa-eye"></i>
+    Watchlist
+</a>
+        <a href="#transactions" class="nav-link">
+            <i class="fa-solid fa-money-bill-transfer"></i> Assigned Transactions
+        </a>
+
+        <a href="#cases" class="nav-link">
+            <i class="fa-solid fa-triangle-exclamation"></i> Fraud Cases
+        </a>
+
+      <!----  <a href="#investigations" class="nav-link">
+            <i class="fa-solid fa-magnifying-glass-chart"></i> Investigations
+        </a>-->
+        <a href="notes.html" class="nav-link">
+    <i class="fa-solid fa-note-sticky"></i>
+    Working Notes
+</a>
+
+        <a href="#reports" class="nav-link">
+            <i class="fa-solid fa-chart-line"></i> Reports
+        </a>
+
+        <p class="menu-label mt-4">ACCOUNT</p>
+
+        <a href="#profile" class="nav-link">
+            <i class="fa-solid fa-user"></i> My Profile
+        </a>
+
+        <a href="#" class="nav-link" id="logoutBtn">
+            <i class="fa-solid fa-right-from-bracket"></i> Logout
+        </a>
+
+        <div class="sidebar-bottom">
+            <i class="fa-solid fa-circle-user"></i>
+            <div>
+                <strong>Fraud Analyst</strong>
+                <small>Investigation Team</small>
+            </div>
+        </div>
+
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+
+        <!-- HEADER -->
+        <header class="topbar">
+
+            <div class="analyst-welcome">
+                <h4>Analyst Dashboard</h4>
+                <p>Monitor suspicious transactions and investigate fraud activities.</p>
+            </div>
+
+            <div class="top-actions">
+                <span class="live-status">
+                    <span class="live-dot"></span> System Online
+                </span>
+
+                <i class="fa-regular fa-bell notification"></i>
+
+                <span class="avatar">A</span>
+            </div>
+
+        </header>
+
+        <!-- STATISTICS -->
+        <section class="analyst-stats">
+
+            <div class="analyst-stat">
+                <div class="analyst-icon icon-blue">
+                    <i class="fa-solid fa-list-check"></i>
+                </div>
+                <p>Assigned Transactions</p>
+                <h2>245</h2>
+                <small>Transactions assigned to you</small>
+            </div>
+
+            <div class="analyst-stat">
+                <div class="analyst-icon icon-red">
+                    <i class="fa-solid fa-shield-virus"></i>
+                </div>
+                <p>High Risk Transactions</p>
+                <h2>38</h2>
+                <small>Require immediate attention</small>
+            </div>
+
+            <div class="analyst-stat">
+                <div class="analyst-icon icon-orange">
+                    <i class="fa-solid fa-clock"></i>
+                </div>
+                <p>Pending Investigations</p>
+                <h2>16</h2>
+                <small>Awaiting investigation</small>
+            </div>
+
+            <div class="analyst-stat">
+                <div class="analyst-icon icon-green">
+                    <i class="fa-solid fa-circle-check"></i>
+                </div>
+                <p>Resolved Cases</p>
+                <h2>191</h2>
+                <small>Cases marked as resolved</small>
+            </div>
+
+        </section>
+
+        <!-- ANALYTICS -->
+        <section class="analyst-panels">
+
+            <div class="analyst-panel">
+                <h3>
+                    <i class="fa-solid fa-chart-line"></i>
+                    Fraud Investigation Analytics
+                </h3>
+
+                <div class="chart-container">
+                    <canvas id="investigationChart"></canvas>
+                </div>
+            </div>
+
+            <div class="analyst-panel">
+                <h3>
+                    <i class="fa-solid fa-chart-pie"></i>
+                    Risk Distribution
+                </h3>
+
+                <div class="chart-container">
+                    <canvas id="riskChart"></canvas>
+                </div>
+            </div>
+
+        </section>
+
+        <!-- HIGH PRIORITY CASES -->
+        <section class="analyst-panel" id="cases">
+
+            <h3>
+                <i class="fa-solid fa-bell"></i>
+                High Priority Fraud Cases
+            </h3>
+
+            <div class="case-list" id="caseList">
+
+                <div class="case-item">
+                    <strong>Transaction TXN1005</strong>
+                    <p>Amount: NPR 85,000 | Location: Kathmandu</p>
+                    <span class="risk risk-high">High Risk</span>
+                    <br>
+                    <button class="action-btn"
+                            onclick="viewCase('TXN1005')">
+                        Investigate
+                    </button>
+                </div>
+
+                <div class="case-item">
+                    <strong>Transaction TXN1012</strong>
+                    <p>Amount: NPR 45,000 | Location: Pokhara</p>
+                    <span class="risk risk-high">High Risk</span>
+                    <br>
+                    <button class="action-btn"
+                            onclick="viewCase('TXN1012')">
+                        Investigate
+                    </button>
+                </div>
+
+            </div>
+
+        </section>
+
+        <br>
+
+        <!-- TRANSACTION TABLE -->
+        <section class="analyst-panel" id="transactions">
+
+            <div class="panel-heading">
+                <h3>
+                    <i class="fa-solid fa-money-bill-transfer"></i>
+                    Assigned Transactions
+                </h3>
+                <span>Transaction Monitoring</span>
+            </div>
+
+            <div class="analyst-toolbar">
+
+                <input type="search"
+                       id="searchInput"
+                       placeholder="Search transaction ID or customer...">
+
+                <select id="riskFilter">
+                    <option value="all">All Risk Levels</option>
+                    <option value="High">High Risk</option>
+                    <option value="Medium">Medium Risk</option>
+                    <option value="Low">Low Risk</option>
+                </select>
+
+                <select id="statusFilter">
+                    <option value="all">All Status</option>
+                    <option value="Pending">Pending</option>
+                    <option value="Investigating">Investigating</option>
+                    <option value="Resolved">Resolved</option>
+                </select>
+
+            </div>
+
+            <div class="table-responsive">
+
+                <table class="analyst-table">
+
+                    <thead>
+                        <tr>
+                            <th>Transaction ID</th>
+                            <th>Customer</th>
+                            <th>Amount</th>
+                            <th>Location</th>
+                            <th>Risk Score</th>
+                            <th>Risk Level</th>
+                            <th>Status</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+
+                    <tbody id="analystTable">
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        </section>
+
+        <br>
+
+        <!-- INVESTIGATIONS -->
+        <section class="analyst-panel" id="investigations">
+
+            <h3>
+                <i class="fa-solid fa-magnifying-glass-chart"></i>
+                Investigation Guidelines
+            </h3>
+
+            <p style="color:#94a3b8; line-height:1.8;">
+                Review high-risk transactions, verify customer activity,
+                examine unusual transaction patterns and document findings.
+                Escalate confirmed suspicious activity according to your
+                organization's review process.
+            </p>
+
+        </section>
+
+        <!-- FOOTER -->
+        <footer class="analyst-footer" id="reports">
+
+            FraudGuard AI © 2026 | Financial Fraud Monitoring System
+
+            <p>
+                Decision-support tool. Fraud scores are indicative
+                and require human review.
+            </p>
+
+        </footer>
+
+    </main>
+
+</div>
+
+<!-- Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<!-- Analyst JavaScript -->
+<script src="analyst.js"></script>
+
+</body>
+</html>
