@@ -6,6 +6,7 @@ from sqlalchemy import select
 from app.constants import RoleName
 from app.deps import CurrentUser
 from app.models import FraudPrediction, Role, Transaction, User
+from app.services.transactions import get_owned_transaction
 
 
 async def create_test_user(db_session, role_name, email):
@@ -270,3 +271,105 @@ async def test_customer_cannot_inject_owner_or_source(
         )
 
     assert response.status_code == 422
+
+
+@pytest.mark.anyio
+async def test_customer_can_fetch_own_transaction_with_ownership_helper(db_session):
+    customer = await create_test_user(
+        db_session, RoleName.CUSTOMER, "owned-helper@example.com"
+    )
+    transaction = Transaction(
+        transaction_id="owned-helper-transaction",
+        type="TRANSFER",
+        amount=100.0,
+        name_dest="DEST_OWNED",
+        source="customer_submit",
+        owner_user_id=customer.id,
+    )
+    db_session.add(transaction)
+    await db_session.flush()
+
+    result = await get_owned_transaction(
+        db_session, customer, transaction.transaction_id
+    )
+
+    assert result.transaction_id == transaction.transaction_id
+    assert result.owner_user_id == customer.id
+
+
+@pytest.mark.anyio
+async def test_customer_cannot_fetch_another_customers_transaction(db_session):
+    customer_one = await create_test_user(
+        db_session, RoleName.CUSTOMER, "owner-one-helper@example.com"
+    )
+    customer_two = await create_test_user(
+        db_session, RoleName.CUSTOMER, "owner-two-helper@example.com"
+    )
+    transaction = Transaction(
+        transaction_id="other-owner-transaction",
+        type="TRANSFER",
+        amount=100.0,
+        name_dest="DEST_OTHER",
+        source="customer_submit",
+        owner_user_id=customer_two.id,
+    )
+    db_session.add(transaction)
+    await db_session.flush()
+
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as exc:
+        await get_owned_transaction(
+            db_session, customer_one, transaction.transaction_id
+        )
+
+    assert exc.value.status_code == 404
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "role_name,email",
+    [
+        (RoleName.ADMIN, "admin-helper@example.com"),
+        (RoleName.FRAUD_ANALYST, "analyst-helper@example.com"),
+    ],
+)
+async def test_staff_can_fetch_any_transaction_with_ownership_helper(
+    db_session, role_name, email
+):
+    staff = await create_test_user(db_session, role_name, email)
+    customer = await create_test_user(
+        db_session, RoleName.CUSTOMER, f"owner-{role_name.value}@example.com"
+    )
+    transaction = Transaction(
+        transaction_id=f"staff-access-{role_name.value}",
+        type="TRANSFER",
+        amount=100.0,
+        name_dest="DEST_STAFF",
+        source="customer_submit",
+        owner_user_id=customer.id,
+    )
+    db_session.add(transaction)
+    await db_session.flush()
+
+    result = await get_owned_transaction(
+        db_session, staff, transaction.transaction_id
+    )
+
+    assert result.transaction_id == transaction.transaction_id
+
+
+@pytest.mark.anyio
+async def test_ownership_helper_returns_404_for_missing_transaction(db_session):
+    customer = await create_test_user(
+        db_session, RoleName.CUSTOMER, "missing-helper@example.com"
+    )
+
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as exc:
+        await get_owned_transaction(
+            db_session, customer, "transaction-does-not-exist"
+        )
+
+    assert exc.value.status_code == 404

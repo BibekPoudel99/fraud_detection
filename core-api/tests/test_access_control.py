@@ -1,0 +1,331 @@
+﻿"""Role matrix and route-registration security checks."""
+
+import pytest
+from sqlalchemy import select
+
+from app.constants import RoleName
+from app.deps import CurrentUser
+from app.models import Role, User
+from app.main import create_app
+
+
+ROLE_USERS = {
+    "customer": CurrentUser(
+        id=10, email="customer@tests.local", role="customer"
+    ),
+    "analyst": CurrentUser(
+        id=20, email="analyst@tests.local", role="fraud_analyst"
+    ),
+    "admin": CurrentUser(
+        id=30, email="admin@tests.local", role="admin"
+    ),
+}
+
+
+# Each case is exercised as anonymous, customer, analyst and admin.
+# Expected statuses for authorized roles intentionally reflect the
+# downstream handler response where a resource or file is invalid.
+ACCESS_CASES = [
+    {
+        "name": "admin user management",
+        "method": "GET",
+        "path": "/admin/users",
+        "expected": {
+            None: 401,
+            "customer": 403,
+            "analyst": 403,
+            "admin": 200,
+        },
+    },
+    {
+        "name": "analyst predictions",
+        "method": "GET",
+        "path": "/analyst/predictions",
+        "expected": {
+            None: 401,
+            "customer": 403,
+            "analyst": 200,
+            "admin": 200,
+        },
+    },
+    {
+        "name": "customer transaction view",
+        "method": "GET",
+        "path": "/customer/transactions",
+        "expected": {
+            None: 401,
+            "customer": 200,
+            "analyst": 403,
+            "admin": 403,
+        },
+    },
+    {
+        "name": "batch CSV upload",
+        "method": "POST",
+        "path": "/api/batch-uploads",
+        "kwargs": {
+            "files": {
+                "file": ("invalid.txt", b"invalid", "text/plain")
+            }
+        },
+        "expected": {
+            None: 401,
+            "customer": 403,
+            "analyst": 415,
+            "admin": 415,
+        },
+    },
+    {
+        "name": "review queue",
+        "method": "GET",
+        "path": "/api/reviews",
+        "expected": {
+            None: 401,
+            "customer": 403,
+            "analyst": 200,
+            "admin": 200,
+        },
+    },
+    {
+        "name": "review detail",
+        "method": "GET",
+        "path": "/api/reviews/999999",
+        "expected": {
+            None: 401,
+            "customer": 403,
+            "analyst": 404,
+            "admin": 404,
+        },
+    },
+    {
+        "name": "review decision",
+        "method": "POST",
+        "path": "/api/reviews/999999/decision",
+        "kwargs": {"json": {"review_status": "CONFIRMED_FRAUD"}},
+        "expected": {
+            None: 401,
+            "customer": 403,
+            "analyst": 404,
+            "admin": 404,
+        },
+    },
+    {
+        "name": "list investigation notes",
+        "method": "GET",
+        "path": "/api/reviews/999999/notes",
+        "expected": {
+            None: 401,
+            "customer": 403,
+            "analyst": 404,
+            "admin": 404,
+        },
+    },
+    {
+        "name": "add investigation note",
+        "method": "POST",
+        "path": "/api/reviews/999999/notes",
+        "kwargs": {"json": {"body": "RBAC authorization test"}},
+        "expected": {
+            None: 401,
+            "customer": 403,
+            "analyst": 404,
+            "admin": 404,
+        },
+    },
+    {
+        "name": "submit transaction",
+        "method": "POST",
+        "path": "/api/transactions",
+        "kwargs": {
+            "json": {
+                "type": "TRANSFER",
+                "amount": 100.0,
+                "name_dest": "RBAC_TEST_DEST",
+            }
+        },
+        "expected": {
+            None: 401,
+            "customer": 201,
+            "analyst": 403,
+            "admin": 201,
+        },
+    },
+    {
+        "name": "customer transaction history",
+        "method": "GET",
+        "path": "/api/transactions/mine",
+        "expected": {
+            None: 401,
+            "customer": 200,
+            "analyst": 403,
+            "admin": 403,
+        },
+    },
+]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "case",
+    ACCESS_CASES,
+    ids=lambda case: case["name"],
+)
+@pytest.mark.parametrize(
+    "user_role",
+    [None, "customer", "analyst", "admin"],
+)
+async def test_role_access_matrix(make_client, db_session, case, user_role):
+    user = ROLE_USERS.get(user_role)
+    kwargs = case.get("kwargs", {})
+
+    # Successful transaction submissions require a persisted owner user.
+    if case["name"] == "submit transaction" and user_role in {
+        "customer",
+        "admin",
+    }:
+        role_name = RoleName(user.role)
+        role = await db_session.scalar(
+            select(Role).where(Role.name == role_name.value)
+        )
+
+        if role is None:
+            role = Role(name=role_name.value)
+            db_session.add(role)
+            await db_session.flush()
+
+        db_user = User(
+            email=f"rbac-{user_role}@tests.local",
+            password_hash="test-only-password-hash",
+            role_id=role.id,
+        )
+        db_session.add(db_user)
+        await db_session.flush()
+
+        user = CurrentUser(
+            id=db_user.id,
+            email=db_user.email,
+            role=role_name.value,
+        )
+
+    async with make_client(user) as client:
+        response = await client.request(
+            case["method"],
+            case["path"],
+            **kwargs,
+        )
+
+    expected_status = case["expected"][user_role]
+
+    assert response.status_code == expected_status, (
+        f"{case['name']} with role {user_role!r}: "
+        f"expected {expected_status}, got {response.status_code}. "
+        f"Response: {response.text}"
+    )
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "user_role",
+    ["customer", "analyst", "admin"],
+)
+async def test_whoami_requires_authentication_but_accepts_all_roles(
+    make_client,
+    user_role,
+):
+    async with make_client(ROLE_USERS[user_role]) as client:
+        response = await client.get("/whoami")
+
+    assert response.status_code == 200
+    assert response.json()["role"] == ROLE_USERS[user_role].role
+
+
+@pytest.mark.anyio
+async def test_whoami_rejects_anonymous_user(make_client):
+    async with make_client() as client:
+        response = await client.get("/whoami")
+
+    assert response.status_code == 401
+
+
+def _registered_api_routes(routes):
+    """Yield API routes recursively, including included routers."""
+    from fastapi.routing import APIRoute
+
+    for route in routes:
+        if isinstance(route, APIRoute):
+            yield route
+        elif hasattr(route, "routes"):
+            yield from _registered_api_routes(route.routes)
+        elif hasattr(route, "original_router"):
+            yield from _registered_api_routes(route.original_router.routes)
+
+
+def test_every_non_public_api_route_has_an_access_control_boundary():
+    app = create_app()
+
+    # Explicit public allowlist. Keep this list narrow and intentional.
+    public_exact_paths = {
+        "/health",
+        "/docs",
+        "/openapi.json",
+        "/redoc",
+        "/docs/oauth2-redirect",
+        "/login",
+        "/register",
+    }
+
+    public_prefixes = (
+        "/auth/",
+        "/static/",
+    )
+
+    # Internal worker routes must authenticate with the internal token.
+    internal_prefixes = ("/internal/",)
+
+    unprotected = []
+
+    for route in _registered_api_routes(app.routes):
+        path = route.path
+
+        if path in public_exact_paths:
+            continue
+
+        if any(path.startswith(prefix) for prefix in public_prefixes):
+            continue
+
+        if any(path.startswith(prefix) for prefix in internal_prefixes):
+            headers = {
+                parameter.alias
+                for parameter in route.dependant.header_params
+            }
+
+            if "X-Internal-Token" not in headers:
+                unprotected.append(
+                    (path, "missing X-Internal-Token")
+                )
+            continue
+
+        dependency_names = set()
+
+        def collect(dependant):
+            call = dependant.call
+
+            if call is not None:
+                dependency_names.add(
+                    getattr(call, "__name__", type(call).__name__)
+                )
+
+            for child in dependant.dependencies:
+                collect(child)
+
+        collect(route.dependant)
+
+        if "require_user" not in dependency_names:
+            unprotected.append(
+                (path, "missing require_user dependency")
+            )
+
+    assert unprotected == [], (
+        "Routes missing an explicit access-control boundary: "
+        f"{unprotected}"
+    )

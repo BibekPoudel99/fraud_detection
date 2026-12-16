@@ -11,6 +11,7 @@ from app.constants import REVIEW_STATUSES, RoleName
 from app.db import get_db
 from app.deps import CurrentUser, require_role
 from app.models.audit import AuditLog
+from app.services.audit import record_review
 from app.models.casework import InvestigationNote
 from app.models.prediction import FraudPrediction
 from app.models.transaction import Transaction
@@ -288,16 +289,14 @@ async def record_review_decision(
             detail="APPROVE predictions cannot enter the review workflow",
         )
 
-    audit = AuditLog(
-        prediction_id=prediction.id,
-        actor_user_id=user.id,
-        review_status=payload.review_status,
-    )
-
     try:
-        db.add(audit)
+        audit = await record_review(
+            db=db,
+            prediction_id=prediction.id,
+            actor_user_id=user.id,
+            review_status=payload.review_status,
+        )
         await db.commit()
-        await db.refresh(audit)
     except Exception:
         await db.rollback()
         raise

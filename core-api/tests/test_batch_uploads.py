@@ -263,7 +263,7 @@ async def test_analyst_batch_upload_persists_transactions_and_predictions(
     analyst = await create_batch_test_user(
         db_session,
         RoleName.FRAUD_ANALYST,
-        "batch-analyst@example.com",
+        "batch-analyst-upload@example.com",
     )
     await register_batch_test_model(db_session)
 
@@ -323,14 +323,14 @@ async def test_analyst_batch_upload_persists_transactions_and_predictions(
 
 
 @pytest.mark.anyio
-async def test_batch_upload_is_rejected_for_customer(
+async def test_customer_batch_upload_is_rejected(
     make_client,
     db_session,
 ):
     customer = await create_batch_test_user(
         db_session,
         RoleName.CUSTOMER,
-        "batch-customer-denied@example.com",
+        "batch-customer-rejected@example.com",
     )
 
     async with make_client(customer) as client:

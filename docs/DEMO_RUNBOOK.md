@@ -659,7 +659,7 @@ Register a customer account if one is not already available:
 
 
 
-`POST /api/auth/register`
+`POST /auth/register`
 
 
 
@@ -683,7 +683,7 @@ Example JSON body:
 
 Log in as an `admin` or `fraud_analyst` account using:
 
-`POST /api/auth/login`
+`POST /auth/login`
 
 The server establishes a Redis-backed session using the `session` cookie. Preserve that cookie and send an allowed `Origin` header (for example `Origin: http://localhost:8080`) on authenticated `POST` requests.
 
@@ -731,13 +731,13 @@ The Core API is the database writer. The batch route uses the same inference mod
 
 |---|---|---|
 
-| POST | `/api/auth/register` | Create customer account |
+| POST | `/auth/register` | Create customer account |
 
-| POST | `/api/auth/login` | Authenticate and establish session |
+| POST | `/auth/login` | Authenticate and establish session |
 
-| GET | `/api/auth/me` | Retrieve current user |
+| GET | `/whoami` | Retrieve current user |
 
-| POST | `/api/auth/logout` | End session |
+| POST | `/auth/logout` | End session |
 
 
 

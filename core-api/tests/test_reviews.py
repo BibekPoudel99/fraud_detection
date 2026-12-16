@@ -5,6 +5,7 @@ from sqlalchemy import select
 
 from app.constants import RoleName
 from app.deps import CurrentUser
+from app.services.audit import record_review, set_review_status
 from app.models import (
     AuditLog,
     FraudPrediction,
@@ -283,6 +284,122 @@ async def test_customer_transaction_cannot_be_reviewed(
         )
     )
     assert audit is None
+
+@pytest.mark.anyio
+async def test_record_review_service_inserts_audit_row(db_session):
+    analyst = await create_review_user(
+        db_session,
+        RoleName.FRAUD_ANALYST,
+        "audit-service-insert@example.com",
+    )
+    prediction, _ = await create_prediction(db_session)
+
+    audit = await record_review(
+        db_session,
+        prediction_id=prediction.id,
+        actor_user_id=analyst.id,
+        review_status="CONFIRMED_FRAUD",
+    )
+    await db_session.commit()
+
+    stored = await db_session.get(AuditLog, audit.id)
+    assert stored is not None
+    assert stored.prediction_id == prediction.id
+    assert stored.actor_user_id == analyst.id
+    assert stored.review_status == "CONFIRMED_FRAUD"
+    assert stored.created_at is not None
+
+
+@pytest.mark.anyio
+async def test_set_review_status_changes_only_status(db_session):
+    analyst = await create_review_user(
+        db_session,
+        RoleName.FRAUD_ANALYST,
+        "audit-service-update@example.com",
+    )
+    prediction, _ = await create_prediction(db_session)
+
+    audit = await record_review(
+        db_session,
+        prediction_id=prediction.id,
+        actor_user_id=analyst.id,
+        review_status="PENDING",
+    )
+    await db_session.commit()
+
+    original_id = audit.id
+    original_prediction_id = audit.prediction_id
+    original_actor_id = audit.actor_user_id
+    original_created_at = audit.created_at
+
+    updated = await set_review_status(
+        db_session, audit.id, "FALSE_POSITIVE"
+    )
+    await db_session.commit()
+    await db_session.refresh(audit)
+
+    assert updated is True
+    assert audit.id == original_id
+    assert audit.prediction_id == original_prediction_id
+    assert audit.actor_user_id == original_actor_id
+    assert audit.created_at == original_created_at
+    assert audit.review_status == "FALSE_POSITIVE"
+
+
+@pytest.mark.anyio
+async def test_set_review_status_returns_false_for_missing_audit(db_session):
+    result = await set_review_status(
+        db_session, 999999999, "PENDING"
+    )
+    assert result is False
+
+
+@pytest.mark.anyio
+async def test_audit_service_rejects_invalid_status_before_database_write(
+    db_session,
+):
+    analyst = await create_review_user(
+        db_session,
+        RoleName.FRAUD_ANALYST,
+        "audit-service-invalid@example.com",
+    )
+    prediction, _ = await create_prediction(db_session)
+
+    with pytest.raises(ValueError, match="review_status"):
+        await record_review(
+            db_session,
+            prediction_id=prediction.id,
+            actor_user_id=analyst.id,
+            review_status="INVALID_STATUS",
+        )
+
+    with pytest.raises(ValueError, match="review_status"):
+        await set_review_status(
+            db_session, 999999999, "INVALID_STATUS"
+        )
+
+    count = await db_session.scalar(
+        select(AuditLog).where(
+            AuditLog.prediction_id == prediction.id
+        )
+    )
+    assert count is None
+
+
+def test_audit_service_has_no_delete_function():
+    import inspect
+    import app.services.audit as audit_service
+
+    function_names = [
+        name
+        for name, member in inspect.getmembers(
+            audit_service, inspect.isfunction
+        )
+        if member.__module__ == audit_service.__name__
+    ]
+
+    assert function_names == ["record_review", "set_review_status"]
+    assert not any("delete" in name.lower() for name in function_names)
 
 
 @pytest.mark.anyio

@@ -1,7 +1,8 @@
-
 """Resolve authenticated users from opaque server-side Redis sessions."""
 
+import json
 import re
+from urllib.parse import urlsplit
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
@@ -22,7 +23,6 @@ SESSION_KEY_PREFIX = "auth:session:"
 SESSION_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{40,100}$")
 
 CSRF_PROTECTED_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
-CSRF_EXEMPT_PREFIXES = ("/internal/",)
 
 
 def _clear_cookie(response: Response) -> None:
@@ -59,25 +59,40 @@ class RedisSessionMiddleware(BaseHTTPMiddleware):
                 session_key = f"{SESSION_KEY_PREFIX}{session_id}"
 
                 try:
-                    stored_user_id = await redis.get(session_key)
+                    stored_session = await redis.get(session_key)
 
-                    if stored_user_id is not None:
+                    if stored_session is not None:
                         try:
-                            user_id = int(stored_user_id)
-                        except (TypeError, ValueError):
+                            session_data = json.loads(stored_session)
+
+                            if (
+                                not isinstance(session_data, dict)
+                                or set(session_data) != {"user_id", "email", "role"}
+                                or isinstance(session_data["user_id"], bool)
+                                or not isinstance(session_data["user_id"], int)
+                                or not isinstance(session_data["email"], str)
+                                or not isinstance(session_data["role"], str)
+                            ):
+                                raise ValueError("Invalid session payload")
+
+                        except (TypeError, ValueError, json.JSONDecodeError):
                             await redis.delete(session_key)
                             clear_cookie = True
                         else:
                             async with get_sessionmaker()() as db:
                                 user = await db.scalar(
                                     select(User).where(
-                                        User.id == user_id,
+                                        User.id == session_data["user_id"],
                                         User.is_active.is_(True),
                                         User.deleted_at.is_(None),
                                     )
                                 )
 
-                            if user is None:
+                            if (
+                                user is None
+                                or user.email != session_data["email"]
+                                or user.role.name != session_data["role"]
+                            ):
                                 await redis.delete(session_key)
                                 clear_cookie = True
                             else:
@@ -90,6 +105,8 @@ class RedisSessionMiddleware(BaseHTTPMiddleware):
                                     session_key,
                                     request.app.state.session_idle_timeout_seconds,
                                 )
+                    else:
+                        clear_cookie = True
 
                 except RedisError:
                     return JSONResponse(
@@ -102,25 +119,33 @@ class RedisSessionMiddleware(BaseHTTPMiddleware):
                         status_code=503,
                     )
 
-        # Protect authenticated browser-session requests that change state.
-        # Public login/registration requests have no authenticated session.
-        # Internal service requests use X-Internal-Token authentication.
-                # Protect authenticated browser-session requests that change state.
-        # Public login/registration requests have no authenticated session.
-        # Internal service requests use X-Internal-Token authentication.
-        if (
-            request.state.user is not None
-            and request.method.upper() in CSRF_PROTECTED_METHODS
-            and not request.url.path.startswith(CSRF_EXEMPT_PREFIXES)
-        ):
+        if request.method.upper() in CSRF_PROTECTED_METHODS:
             origin = request.headers.get("origin")
-            allowed_origins = get_settings().cors_allowed_origins
 
-            if origin not in allowed_origins:
-                return JSONResponse(
-                    {"detail": "Cross-origin request rejected"},
-                    status_code=403,
-                )
+            if origin is not None:
+                try:
+                    supplied_origin = urlsplit(origin)
+                    request_origin = urlsplit(str(request.base_url))
+
+                    valid_origin = (
+                        supplied_origin.scheme.lower()
+                        == request_origin.scheme.lower()
+                        and supplied_origin.netloc.casefold()
+                        == request_origin.netloc.casefold()
+                        and supplied_origin.path == ""
+                        and supplied_origin.query == ""
+                        and supplied_origin.fragment == ""
+                        and supplied_origin.username is None
+                        and supplied_origin.password is None
+                    )
+                except ValueError:
+                    valid_origin = False
+
+                if not valid_origin:
+                    return JSONResponse(
+                        {"detail": "Cross-origin request rejected"},
+                        status_code=403,
+                    )
 
         response = await call_next(request)
 
@@ -130,7 +155,7 @@ class RedisSessionMiddleware(BaseHTTPMiddleware):
         elif (
             request.state.user is not None
             and session_id is not None
-            and request.url.path != "/api/auth/logout"
+            and request.url.path not in {"/auth/logout", "/auth/login"}
         ):
             settings = get_settings()
 

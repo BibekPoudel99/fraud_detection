@@ -35,7 +35,7 @@ async def test_preflight_allows_configured_origin_and_credentials(cors_app):
         base_url="http://test",
     ) as client:
         response = await client.options(
-            "/api/auth/logout",
+            "/auth/logout",
             headers={
                 "Origin": ALLOWED_ORIGIN,
                 "Access-Control-Request-Method": "POST",
@@ -59,7 +59,7 @@ async def test_preflight_rejects_unconfigured_origin(cors_app):
         base_url="http://test",
     ) as client:
         response = await client.options(
-            "/api/auth/logout",
+            "/auth/logout",
             headers={
                 "Origin": REJECTED_ORIGIN,
                 "Access-Control-Request-Method": "POST",
@@ -80,7 +80,7 @@ async def test_preflight_rejects_unconfigured_method(cors_app):
         base_url="http://test",
     ) as client:
         response = await client.options(
-            "/api/auth/logout",
+            "/auth/logout",
             headers={
                 "Origin": ALLOWED_ORIGIN,
                 "Access-Control-Request-Method": "TRACE",

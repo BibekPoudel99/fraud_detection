@@ -1,40 +1,41 @@
-# Sprint 1 (S1-04): `docker compose up --build -d` starts postgres, redis and core-api.
-# The services marked `profiles: ["full"]` have no Dockerfile yet; they stay in this file so the
-# target layout is visible, and they are skipped until their issues add a Dockerfile.
-# Variables ${...} come from .env (copy .env.example). No secret is written in this file.
-
-services:
+﻿services:
   postgres:
+    restart: unless-stopped
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-fraud_user}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (copy .env.example to .env)}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-fraud_db}
-    volumes: ["pgdata:/var/lib/postgresql/data"]
-    ports: ["127.0.0.1:5433:5432"]   # host 5433 -> container 5432; containers talk to postgres:5432
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5433:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
-      interval: 5s
+      interval: 10s
       timeout: 5s
-      retries: 12
+      retries: 5
+      start_period: 10s
 
   redis:
+    restart: unless-stopped
     image: redis:7-alpine
-    ports: ["127.0.0.1:6379:6379"]
+    ports:
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
+      interval: 10s
       timeout: 3s
-      retries: 12
+      retries: 5
+      start_period: 5s
 
   core-api:
+    restart: unless-stopped
     build:
-      context: .                      # repo root, so the image can include shared/ (D-3)
+      context: .
       dockerfile: core-api/Dockerfile
     env_file: .env
     environment:
-      # Inside a container "localhost" is the container itself, so the host-side URLs in .env
-      # are replaced here. `environment` takes precedence over `env_file`.
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-fraud_user}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-fraud_db}
       REDIS_URL: redis://redis:6379/0
       INFERENCE_SERVICE_URL: http://inference-service:8001
@@ -43,18 +44,17 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-    ports: ["127.0.0.1:8000:8000"]
+    ports:
+      - "127.0.0.1:8000:8000"
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
-      interval: 10s
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
       timeout: 5s
-      retries: 6
-      start_period: 15s
+      retries: 3
+      start_period: 30s
 
-  # ---- later issues: no Dockerfile yet, skipped unless started with `--profile full` ----
   nginx:
     restart: unless-stopped
-    profiles: ["full"]
     image: nginx:alpine
     ports:
       - "127.0.0.1:8080:80"
@@ -67,26 +67,25 @@ services:
         condition: service_healthy
 
   inference-service:
+    restart: unless-stopped
     build:
-      context: .                      # repo root, so the image can include shared/ (D-3)
+      context: .
       dockerfile: inference-service/Dockerfile
-    # No env_file on purpose: this service needs two values, not the database password or the
-    # session secret. Least privilege, and a one-line viva answer.
     environment:
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?Set INTERNAL_API_TOKEN in .env}
-      MODEL_ARTIFACT_PATH: /srv/models/xgb-0001.joblib
-    volumes:
-      - ./models:/srv/models:ro
-    expose: ["8001"]                  # internal network only, never published (API_CONTRACT section 3)
+      MODEL_ARTIFACT_PATH: /app/models/random_forest_v1.0.0.joblib
+      REVIEW_THRESHOLD: ${REVIEW_THRESHOLD:?Set REVIEW_THRESHOLD in .env}
+      HIGH_RISK_THRESHOLD: ${HIGH_RISK_THRESHOLD:?Set HIGH_RISK_THRESHOLD in .env}
+    expose:
+      - "8001"
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health', timeout=3)"]
-      interval: 10s
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
+      interval: 15s
       timeout: 5s
-      retries: 6
-      start_period: 20s
+      retries: 3
+      start_period: 30s
 
   worker-paysim-replay:
-    profiles: ["full"]
     build:
       context: .
       dockerfile: workers/Dockerfile
@@ -102,14 +101,13 @@ services:
     depends_on:
       redis:
         condition: service_healthy
-      
+
   worker-paysim-consumer:
-    profiles: ["full"]
+    restart: unless-stopped
     build:
       context: .
       dockerfile: workers/Dockerfile
     command: python paysim_fraud_consumer.py
-    restart: unless-stopped
     env_file: .env
     environment:
       REDIS_URL: redis://redis:6379/0
@@ -123,10 +121,8 @@ services:
         condition: service_healthy
       core-api:
         condition: service_healthy
-      
-      
+
   worker-nepse-producer:
-    profiles: ["full"]
     build:
       context: .
       dockerfile: workers/Dockerfile
@@ -140,14 +136,12 @@ services:
       redis:
         condition: service_healthy
 
-
   worker-nepse-consumer:
-    profiles: ["full"]
+    restart: unless-stopped
     build:
       context: .
       dockerfile: workers/Dockerfile
     command: python nepse_anomaly_consumer.py
-    restart: unless-stopped
     env_file: .env
     environment:
       REDIS_URL: redis://redis:6379/0

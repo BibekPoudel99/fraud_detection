@@ -1,9 +1,9 @@
 ﻿"""Customer registration and server-side Redis session authentication."""
 
 import asyncio
+import json
 import secrets
 
-import bcrypt
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from sqlalchemy import select
@@ -15,19 +15,25 @@ from app.constants import RoleName, SESSION_COOKIE_NAME
 from app.db import get_db
 from app.deps import CurrentUser, require_user
 from app.models import Role, User
+from app.services.passwords import hash_password, verify_password
 from redis.exceptions import RedisError
 
 from app.session import SESSION_ID_PATTERN, SESSION_KEY_PREFIX
 
 
-router = APIRouter(prefix="/api/auth", tags=["authentication"])
+router = APIRouter(prefix="/auth", tags=["authentication"])
+identity_router = APIRouter(tags=["authentication"])
+
+# Used for unknown, inactive, or soft-deleted accounts to reduce login
+# timing differences. This hash is not associated with a real user.
+DUMMY_PASSWORD_HASH = "$2b$12$vBa1uDzF/oPLCS6bkFzne.uC.KdpIj48YhwAmLBJKqDAG1Iie/LNa"
 
 
 class Credentials(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     email: str = Field(min_length=3, max_length=254)
-    password: SecretStr
+    password: SecretStr = Field(min_length=8, max_length=72)
 
     @field_validator("email")
     @classmethod
@@ -49,48 +55,21 @@ class Credentials(BaseModel):
 
         return value
 
-
-class RegistrationCredentials(Credentials):
-    password: SecretStr = Field(min_length=12)
-
     @field_validator("password")
     @classmethod
-    def validate_registration_password(cls, value: SecretStr) -> SecretStr:
-        raw = value.get_secret_value()
-
-        if len(raw.encode("utf-8")) > 72:
+    def validate_password_bytes(cls, value: SecretStr) -> SecretStr:
+        if len(value.get_secret_value().encode("utf-8")) > 72:
             raise ValueError("Password must not exceed 72 UTF-8 bytes")
-
         return value
+
+
+class RegistrationCredentials(Credentials):
+    pass
 
 
 class LoginCredentials(Credentials):
-    password: SecretStr
+    pass
 
-    @field_validator("password")
-    @classmethod
-    def validate_login_password(cls, value: SecretStr) -> SecretStr:
-        if len(value.get_secret_value().encode("utf-8")) > 72:
-            raise ValueError("Invalid email or password")
-
-        return value
-
-
-def _hash_password(password: str) -> str:
-    return bcrypt.hashpw(
-        password.encode("utf-8"),
-        bcrypt.gensalt(rounds=12),
-    ).decode("ascii")
-
-
-def _verify_password(password: str, password_hash: str) -> bool:
-    try:
-        return bcrypt.checkpw(
-            password.encode("utf-8"),
-            password_hash.encode("ascii"),
-        )
-    except (ValueError, TypeError, UnicodeError):
-        return False
 
 
 def _set_session_cookie(response: Response, session_id: str) -> None:
@@ -131,7 +110,7 @@ async def register(
     if existing is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="An account with this email already exists",
+            detail="Email already registered",
         )
 
     customer_role = await db.scalar(
@@ -145,7 +124,7 @@ async def register(
         )
 
     password_hash = await asyncio.to_thread(
-        _hash_password,
+        hash_password,
         payload.password.get_secret_value(),
     )
 
@@ -164,13 +143,15 @@ async def register(
         await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="An account with this email already exists",
+            detail="Email already registered",
         )
 
     return {
-        "id": user.id,
-        "email": user.email,
-        "role": RoleName.CUSTOMER.value,
+        "user": {
+            "id": user.id,
+            "email": user.email,
+            "role": RoleName.CUSTOMER.value,
+        }
     }
 
 
@@ -191,14 +172,15 @@ async def login(
         )
     )
 
-    password_valid = False
+    password_hash = (
+        user.password_hash if user is not None else DUMMY_PASSWORD_HASH
+    )
 
-    if user is not None:
-        password_valid = await asyncio.to_thread(
-            _verify_password,
-            payload.password.get_secret_value(),
-            user.password_hash,
-        )
+    password_valid = await asyncio.to_thread(
+        verify_password,
+        payload.password.get_secret_value(),
+        password_hash,
+    )
 
     if user is None or not password_valid:
         raise HTTPException(
@@ -225,9 +207,15 @@ async def login(
         session_id = secrets.token_urlsafe(32)
         session_key = f"{SESSION_KEY_PREFIX}{session_id}"
 
+        session_payload = {
+            "user_id": user.id,
+            "email": user.email,
+            "role": user.role.name,
+        }
+
         await redis.set(
             session_key,
-            str(user.id),
+            json.dumps(session_payload, separators=(",", ":")),
             ex=get_settings().session_idle_timeout_seconds,
         )
     except RedisError:
@@ -238,15 +226,25 @@ async def login(
 
     _set_session_cookie(response, session_id)
 
+    role = user.role.name
+    redirects = {
+        RoleName.ADMIN.value: "/admin",
+        RoleName.FRAUD_ANALYST.value: "/analyst",
+        RoleName.CUSTOMER.value: "/customer",
+    }
+
     return {
-        "id": user.id,
-        "email": user.email,
-        "role": user.role.name,
+        "user": {
+            "id": user.id,
+            "email": user.email,
+            "role": role,
+        },
+        "redirect": redirects[role],
     }
 
 
-@router.get("/me")
-async def me(user: CurrentUser = Depends(require_user)):
+@identity_router.get("/whoami")
+async def whoami(user: CurrentUser = Depends(require_user)):
     """Return the identity resolved by Redis session middleware."""
 
     return {
