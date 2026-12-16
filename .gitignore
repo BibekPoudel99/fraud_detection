@@ -40,3 +40,6 @@ docs/fraud_detection.pdf
 *.backup
 *.before-*
 *.before_*
+
+status.txt
+tree.txt

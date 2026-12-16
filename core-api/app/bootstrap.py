@@ -1,4 +1,4 @@
-﻿"""Idempotently seed application roles and register the development Random Forest model."""
+﻿"""Idempotently seed application roles and register the development model."""
 
 import asyncio
 import sys
