@@ -459,7 +459,7 @@ Rule baselines are fixed before the test split is read and are compared on the s
 ## 12. Operational Documentation
 
 - **[Demo Runbook](docs/DEMO_RUNBOOK.md):** Startup, migrations, health checks, PaySim replay, NEPSE synthetic demonstration, CSV upload, authentication, analyst review, troubleshooting, and shutdown.
-- **[Model Deployment Manifest](docs/model_deployment_manifest_v1.0.0.md):** Model identity, artifact hash, feature schema, thresholds, evaluation references, and deployment limitations.
+- **[XGBoost Model Deployment Manifest](docs/model_deployment_manifest_xgb-0001.md):** Deployed model identity, artifact hash, feature schema, thresholds, PaySim evaluation summary, and deployment limitations.
 
 ---
 

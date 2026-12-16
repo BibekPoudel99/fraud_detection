@@ -28,6 +28,7 @@ from shared.features.core import (
     FEATURE_NAMES,
     FEATURE_SCHEMA_VERSION,
     PAYSIM_COLUMN_MAP,
+    TransactionEvent,
 )
 from shared.schemas.predict import (
     MAX_INSTANCES_PER_REQUEST,
@@ -39,11 +40,44 @@ router = APIRouter(prefix="/api/batch-uploads", tags=["batch-uploads"])
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 MAX_UPLOAD_ROWS = 50_000
+MAX_REJECTED_DETAILS = 100
 INFERENCE_TIMEOUT_SECONDS = 2.0
 INFERENCE_ATTEMPTS = 3
 
 REQUIRED_COLUMNS = set(PAYSIM_COLUMN_MAP)
 FORBIDDEN_COLUMNS = {"isFraud", "isFlaggedFraud"}
+
+
+def _validate_rows(
+    frame: pd.DataFrame,
+) -> tuple[list[int], list[dict[str, object]], int]:
+    """Validate CSV rows individually via TransactionEvent, returning valid indices and errors."""
+    valid_indices: list[int] = []
+    rejected_details: list[dict[str, object]] = []
+    rejected_count = 0
+
+    src_columns = list(PAYSIM_COLUMN_MAP)
+    dst_columns = [PAYSIM_COLUMN_MAP[col] for col in src_columns]
+
+    for idx, *values in frame[src_columns].itertuples(name=None):
+        row_data = {
+            dst: (None if pd.isna(val) else val)
+            for dst, val in zip(dst_columns, values)
+        }
+        try:
+            TransactionEvent(**row_data)
+            valid_indices.append(int(idx))
+        except (ValueError, ValidationError, TypeError) as exc:
+            rejected_count += 1
+            if len(rejected_details) < MAX_REJECTED_DETAILS:
+                rejected_details.append(
+                    {
+                        "row": int(idx) + 1,
+                        "error": str(exc).splitlines()[0][:300],
+                    }
+                )
+
+    return valid_indices, rejected_details, rejected_count
 
 
 def _read_csv(content: bytes) -> pd.DataFrame:
@@ -210,14 +244,23 @@ async def upload_and_score_csv(
 
     frame = _read_csv(content)
 
+    valid_indices, rejected_details, rejected_count = _validate_rows(frame)
+    if not valid_indices:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="CSV contains no valid transaction rows.",
+        )
+
+    valid_frame = frame.loc[valid_indices]
+
     # Preserve original CSV row indexes while sorting chronologically.
     # Stable sorting preserves the original order of rows with equal steps.
     try:
-        ordered = frame.sort_values("step", kind="stable")
+        ordered = valid_frame.sort_values("step", kind="stable")
         feature_frame, _ = build_feature_table(
             ordered,
             store=None,
-            validate=True,
+            validate=False,
         )
     except (ValueError, ValidationError, TypeError) as exc:
         raise HTTPException(
@@ -413,7 +456,9 @@ async def upload_and_score_csv(
         "filename": file.filename,
         "total_rows": len(frame),
         "scored_rows": scored_rows,
-        "skipped_rows": len(frame) - scored_rows,
+        "skipped_rows": len(valid_frame) - scored_rows,
+        "rejected_rows": rejected_count,
+        "rejected": rejected_details,
         "model_version": model.version,
         "feature_schema_version": model.feature_schema_version,
         "risk_tier_counts": {

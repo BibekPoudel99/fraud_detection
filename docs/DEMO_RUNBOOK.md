@@ -14,7 +14,7 @@ The platform contains three processing flows:
 
 
 
-- **Flow A — PaySim:** Redis Streams, shared feature processing, Random Forest inference, and Core API persistence.
+- **Flow A — PaySim:** Redis Streams, shared feature processing, XGBoost inference (`xgb-0001`), and Core API persistence.
 
 - **Flow B — NEPSE:** Synthetic floorsheet ingestion, rolling z-score and rule-based anomaly detection, and Core API persistence.
 
@@ -198,15 +198,20 @@ Invoke-RestMethod http://localhost:8080/inference/health |
 
 
 
-Expected model metadata:
+Expected inference health response when the artifact is mounted and loaded:
 
+```json
+{
+  "status": "ok"
+}
+```
 
+The health endpoint reports readiness only. Confirm model metadata from a successful prediction response:
 
-- Model version: `random-forest-v1.0.0`
-
+- Model version: `xgb-0001`
 - Feature schema: `1.0.0`
-
-- Status: `healthy`
+- Review threshold: `0.6987002789974213`
+- High-risk threshold: `0.7088562846183777`
 
 
 
@@ -254,7 +259,7 @@ Check dead-letter stream lengths:
 
 docker compose exec -T redis redis-cli XLEN `
 
-       fraud:paysim:transactions:failed
+       fraud:paysim:failed
 
 
 
@@ -278,47 +283,25 @@ A pending count of zero and empty dead-letter streams indicate that no messages 
 
 
 
-The PaySim dataset is stored locally at:
+The label-free PaySim replay events file is stored locally at:
 
-
-
-`data/raw/paysim.csv`
-
-
+`data/replay/paysim_replay_events.csv`
 
 The Compose replay producer reads it from:
 
+`/app/data/paysim_replay_events.csv`
 
-
-`/app/data/raw/paysim.csv`
-
-
-
-The current Compose configuration limits the replay to 100 events.
-
-
+The current Compose configuration sets `PAYSIM_MAX_EVENTS=0`, which publishes the entire replay pool in chronological order.
 
 ### Run the replay producer
 
-
-
 Only run this when intentionally demonstrating a new replay:
 
-
-
 ```powershell
-
 docker compose run --rm worker-paysim-replay
-
 ```
 
-
-
-The producer publishes eligible TRANSFER and CASH_OUT events to:
-
-
-
-`fraud:paysim:transactions`
+The producer publishes all replay-pool rows to `fraud:paysim:transactions`; the consumer filters to `TRANSFER` and `CASH_OUT` for scoring.
 
 
 
@@ -402,7 +385,7 @@ The producer publishes fixture events to:
 
 
 
-The consumer applies rolling z-score and rule-based anomaly detection. It does not use the PaySim Random Forest model.
+The consumer applies rolling z-score and rule-based anomaly detection. It does not use the PaySim XGBoost model.
 
 
 
@@ -474,11 +457,9 @@ The current implementation uses a rolling baseline window of 20, a minimum basel
 
 
 
-The endpoint requires an authenticated customer or administrator account.
+The endpoint requires an authenticated `admin` or `fraud_analyst` account.
 
-
-
-Anonymous users and fraud analysts are not authorized to upload batches.
+Anonymous users and `customer` accounts are not authorized to upload batches.
 
 
 
@@ -528,11 +509,7 @@ The following restrictions apply:
 
 - Maximum rows: 50,000.
 
-- Nginx request body limit: 20 MB.
-
-
-
-The effective upload limit through the normal Nginx route is therefore 20 MB.
+- Nginx request body limit: 25 MB (`client_max_body_size 25M;`).
 
 
 
@@ -704,35 +681,21 @@ Example JSON body:
 
 
 
-Log in using:
-
-
+Log in as an `admin` or `fraud_analyst` account using:
 
 `POST /auth/login`
 
-
-
-The server establishes a Redis-backed session using the `session` cookie. Preserve that cookie when calling the upload endpoint.
-
-
+The server establishes a Redis-backed session using the `session` cookie. Preserve that cookie and send an allowed `Origin` header (for example `Origin: http://localhost:8080`) on authenticated `POST` requests.
 
 Upload the generated CSV using the authenticated session:
 
-
-
 `POST /api/batch-uploads`
-
-
 
 Multipart form field:
 
-
-
 `file` — `demo_batch.csv`
 
-
-
-The endpoint returns a summary including total rows, scored rows, skipped rows, model version, and risk-tier counts.
+The endpoint returns a summary including total rows, scored rows, skipped rows, rejected rows, model version, and risk-tier counts.
 
 
 
@@ -790,7 +753,7 @@ Never include real user passwords or session cookie values in screenshots, logs,
 
 
 
-The review workflow is available to users with the `admin` or `fraud_analyst` role. It supports human investigation of replay-source predictions classified as `REVIEW` or `HIGH_RISK`.
+The review workflow is available to users with the `admin` or `fraud_analyst` role. It supports human investigation of `replay` and `batch_upload` predictions classified as `REVIEW` or `HIGH_RISK`.
 
 
 
@@ -809,11 +772,8 @@ $baseUrl = "http://localhost:8080"
 
 
 $queue = Invoke-RestMethod `
-
-    -Uri "$baseUrl/api/reviews?limit=50&offset=0" `
-
+    -Uri "$baseUrl/api/reviews?page=1&page_size=50" `
     -Method Get `
-
     -WebSession $analystSession
 
 
@@ -899,15 +859,11 @@ $noteBody = @{
 
 
 Invoke-RestMethod `
-
     -Uri "$baseUrl/api/reviews/$predictionId/notes" `
-
     -Method Post `
-
+    -Headers @{ Origin = "http://localhost:8080" } `
     -ContentType "application/json" `
-
     -Body $noteBody `
-
     -WebSession $analystSession
 
 ```
@@ -951,15 +907,11 @@ $decisionBody = @{
 
 
 Invoke-RestMethod `
-
     -Uri "$baseUrl/api/reviews/$predictionId/decision" `
-
     -Method Post `
-
+    -Headers @{ Origin = "http://localhost:8080" } `
     -ContentType "application/json" `
-
     -Body $decisionBody `
-
     -WebSession $analystSession
 
 ```
@@ -1198,7 +1150,7 @@ Check:
 
 - Authentication and session cookie.
 
-- Customer or administrator role.
+- Fraud analyst or administrator role (plus an allowed `Origin` header on authenticated `POST` calls).
 
 - `.csv` file extension.
 
@@ -1244,7 +1196,7 @@ Do not use `docker compose down -v` for normal shutdown: that command removes na
 
 - NEPSE demo events come from a synthetic fixture.
 
-- The NEPSE detector uses rolling statistical and rule-based methods, not the PaySim Random Forest.
+- The NEPSE detector uses rolling statistical and rule-based methods, not the PaySim XGBoost model.
 
 - Batch CSV processing is not a real-time ingestion mechanism.
 

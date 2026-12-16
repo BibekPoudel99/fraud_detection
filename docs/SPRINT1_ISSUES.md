@@ -26,6 +26,7 @@ S1-03 Jinja2 layout (C) --> S1-08 login pages (C)  (mock until S1-07 merges)
 S1-06 EDA + split (Bibek) --> S1-09 feature function on real data (Bibek) --> S1-11 baseline models (Bibek)
 S1-10 (B) --> S1-12 Users CRUD (B)          S1-13 audit service (B) --> S1-17 internal predictions endpoint (B)
 S1-08 (C) --> S1-14 customer pages, S1-15 notes CRUD, S1-16 watchlist CRUD (C)
+S1-04 + S1-11 (Bibek) --> S1-18 inference-service (Bibek) --> Flow A cards S1-19 to S1-24 (Bibek, planned 15 Dec 2026)
 ```
 
 Start in parallel on day one: S1-00, S1-01, S1-02, S1-03, S1-06.
@@ -34,10 +35,13 @@ Start in parallel on day one: S1-00, S1-01, S1-02, S1-03, S1-06.
 - **S1-02 and S1-05 were built by Bibek** as one foundation PR (merged 6 Dec 2026; 17 tests pass on Bibek's machine, first migration `d2cfbf62d434` generated and applied, seed script run) (`core-api/foundation`: app factory, settings, async DB, nine models, Alembic environment, `require_role`, pagination, test fixtures, `docs/ER_DIAGRAM.md`), because they blocked everything else. Member B's first card is S1-07. Not yet run on a second machine.
 - **S1-09** is run on the real data (all gates PASS twice, identical features hash) and the schema is **frozen at `1.0.0`** (reported done by Bibek, 6 Dec 2026); only the Redis-store check remains.
 - **S1-11** (widened 7 Dec 2026 to three models plus the 2 x 2 ablation): `notebooks/03_baseline_models.ipynb` was run on the real data by Bibek (smoke test, then the full profile on 9 Dec 2026: 12 models, test split read once). Results: `docs/results/baseline_metrics.md`. Closed out 11 Dec 2026 (Bibek reports the commit done): the freeze commit `96ed3a3` (9 Dec, 18:02 +0545) precedes the results; the reproducibility rerun was identical at 1e-6 (it reused the saved fits, so it does not test retraining); the interpretation and the `requirements.txt` pins were added. Model artifacts go to the repository root `models/` (Bibek's choice, 9 Dec 2026), not `data/models/`. Design decisions D-7 to D-14 below.
-- **S1-04** (12 Dec 2026): Dockerfile, compose changes, `.dockerignore` and `.env.example` were written (by Claude, applied by Bibek); the compose file passes `docker compose config`; the image build and the running stack are **untested** until Bibek runs them and a teammate repeats it.
+- **S1-04** (12 Dec 2026): Dockerfile, compose changes, `.dockerignore` and `.env.example` were written (by Claude, applied by Bibek); the compose file passes `docker compose config`; Bibek then ran it: `postgres`, `redis`, `core-api` and `inference-service` report healthy on his machine. Open: a teammate repeats it on a second machine (tracked under S1-18).
+- **S1-01** (reported by Bibek): the 33 tests in `tests/` pass on his machine; the reviewer's own run is still open.
+- **S1-18** (inference-service): done on Bibek's machine (52 unit tests plus parity tests on the real artifacts; the container and the host give identical scores). Open: a teammate builds it. Decisions D-15 to D-19.
+- **Flow A plan (15 Dec 2026):** next work is the registration script, the Redis store and its parity test, the priming ETL, the replay producer, the fraud consumer, and the worker image with the end-to-end run (proposed cards S1-19 to S1-24, not yet written; see `docs/TASKS.md` section 2a). Decisions D-20 to D-23.
 - **Issues S1-03, 07, 08, 10, 12 to 17** are being created on GitHub from the briefs (6 Dec 2026); titles are the card ID plus the card name.
 - **Cards S1-12 to S1-17** are new. Their full text (goal, criteria, files, dependencies, how to test) is in `handover/MEMBER_B_BACKEND_BRIEF.md` and `handover/MEMBER_C_FRONTEND_BRIEF.md`; the summaries below are for the board.
-- **Decisions D-1 to D-6** are settled (see the end of this file); **D-7 to D-12** were added 7 Dec 2026 and **D-13, D-14** on 9 Dec 2026.
+- **Decisions D-1 to D-6** are settled (see the end of this file); **D-7 to D-12** were added 7 Dec 2026, **D-13, D-14** on 9 Dec 2026, **D-15 to D-19** on 13 Dec 2026 (S1-18) and **D-20 to D-23** on 15 Dec 2026 (Flow A plan).
 
 ---
 
@@ -83,7 +87,7 @@ Comment on the issue with the output of the first three lines.
 - [ ] `shared/schemas/predict.py`, `shared/features/core.py`, `shared/features/batch.py`, `tools/mock_inference.py` and `tests/` are on `main`, with `__init__.py` in `shared/`, `shared/schemas/`, `shared/features/` and `tools/`.
 - [ ] `requirements.txt` pins exact versions of what the tests need (`pydantic`, `pandas`, `fastapi`, `uvicorn`, `httpx`, `pytest`).
 - [ ] **The reviewer** runs the tests and the mock on their own machine and comments the result.
-- [ ] `tests/test_mock_inference.py` passes (it was not run when the files were written, because FastAPI could not be installed in the sandbox).
+- [x] `tests/test_mock_inference.py` passes (the 33 tests in `tests/` pass on Bibek's machine; it was not run when the files were written, because FastAPI could not be installed in the sandbox).
 
 **Files likely touched:** `docs/`, `shared/`, `tools/`, `tests/`, `requirements.txt`.
 
@@ -190,7 +194,7 @@ docker compose down; docker compose up -d   # data volume still there
 - **`.dockerignore` at the repo root** keeps `.env`, `.venv`, `data/` (the PaySim files), notebooks and git history out of the build context and out of every image ("no secrets in the images").
 - **`DATABASE_URL`, `REDIS_URL` and `INFERENCE_SERVICE_URL` are overridden** in the compose `environment:` block, which takes precedence over `env_file`. The values in `.env` say `localhost`, which inside a container is the container itself. The Postgres password is read from `.env` and compose refuses to start without it.
 - **Postgres is published on host port 5433** (container 5432), so a Postgres already installed on the host does not clash. Containers use `postgres:5432`.
-- **Services without a Dockerfile** (`nginx`, `inference-service`, four workers) stay in the file under `profiles: ["full"]`, so plain `docker compose up` does not try to build them.
+- **Services without a Dockerfile** (`nginx`, four workers) stay in the file (`inference-service` got its Dockerfile in S1-18 and now starts by default) under `profiles: ["full"]`, so plain `docker compose up` does not try to build them.
 - **Migrations are not run automatically at container start.** `docker compose exec core-api alembic upgrade head` is explicit, so a schema change is always a deliberate step.
 - **Gotcha:** the Postgres volume keeps the password it was first created with. A new `POSTGRES_PASSWORD` needs `docker compose down -v` (deletes local dev data), or keep the old password.
 
@@ -494,12 +498,26 @@ All values below are starting values fixed in the notebook's config cell **befor
 |---|---|---|---|
 | D-13 | If no distinct validation score lies above a model's `review` level (at least 95% of validation frauds share the model's top score), `high_risk` is placed midway between the `review` threshold and that top score, and the rule is recorded as `single_level_top`. | Found with XGBoost `no_stateful` (1 tree, 10 distinct scores, 565 of 570 validation frauds at the top score, precision 1.0 there): D-10 assumed a higher score exists and stopped with an error. Midway placement keeps every validation flag unchanged, satisfies the contract's `review < high_risk`, and does not put a threshold on a tied score. Decided from validation behaviour only, before the freeze file was written; the test split had not been read. The REVIEW tier is then empty for that model. It affects an ablation cell, not a deployable artifact. | Stop with an error (blocks the run); a lower recall target for that one model (a per-model rule); equal thresholds (violates the contract). |
 | D-14 | Model artifacts are saved in `models/` at the repository root (gitignored: `models/*`, with `!models/.gitkeep` if the folder is tracked); `models/_work/` holds the resume files. | Bibek's choice (9 Dec 2026; the card had said `data/models/`). A top-level folder is easy to find and to mount into `inference-service` later (the mount itself is decided in S1-04). | `data/models/` (the original card text). |
-## Decisions settled on 13 Dec 2026
-D-15	Deployed model is the setting MODEL_ARTIFACT_PATH, default xgb-0001.	Validation cannot separate Random Forest and XGBoost (both PR-AUC 1.0, 0 false positives); XGBoost is chosen on size and speed. Test split not used for the choice.
-D-16	Token required on /predict only; /health is open.	A Compose healthcheck should not carry the secret; /health reveals only up or down.
-D-17	Plain def handler, one uvicorn worker.	CPU-bound scoring runs in FastAPI's threadpool and does not block /health; one copy of the model in memory; Flow A sends one instance per call.
-D-18	The image installs xgboost-cpu==3.2.0, not xgboost.	On Linux, xgboost pulls a 337 MB nvidia-nccl package a CPU service never uses (132 MB + 337 MB against 5.6 MB for xgboost-cpu, measured with pip download). Same xgboost Python package; container and host gave identical predictions.
-D-19	Own 422 handler that does not echo the input.	FastAPI's default handler returned 500 for a body containing NaN (found by test) and echoes request values.
+
+## Decisions settled on 13 Dec 2026 (S1-18)
+
+| # | Decision | Why (viva-ready) |
+|---|---|---|
+| D-15 | Deployed model is the setting `MODEL_ARTIFACT_PATH`, default `xgb-0001`. | Validation cannot separate Random Forest and XGBoost (both PR-AUC 1.0, 0 false positives); XGBoost is chosen on size and speed (artifact 5.9 KB against 753 KB). Test split not used for the choice. |
+| D-16 | Token required on `/predict` only; `/health` is open. | A Compose healthcheck should not carry the secret; `/health` reveals only up or down. |
+| D-17 | Plain `def` handler, one uvicorn worker. | CPU-bound scoring runs in FastAPI's threadpool and does not block `/health`; one copy of the model in memory; Flow A sends one instance per call. |
+| D-18 | The image installs `xgboost-cpu==3.2.0`, not `xgboost`. | On Linux, `xgboost` pulls a 337 MB `nvidia-nccl` package a CPU service never uses (132 MB + 337 MB against 5.6 MB for `xgboost-cpu`, measured with `pip download`). Same `xgboost` Python package; container and host gave identical predictions. |
+| D-19 | Own 422 handler that does not echo the input. | FastAPI's default handler returned 500 for a body containing NaN (found by test) and echoes request values. |
+
+## Decisions settled on 15 Dec 2026 (Flow A plan, accepted by Bibek; reopen any by saying so)
+
+| # | Decision | Why (viva-ready) |
+|---|---|---|
+| D-20 | The replay producer emits all 321,870 replay-pool rows; the consumer skips unscored types (still acknowledging them). | Faithful replay in data order; the "skip scoring, still acknowledge" path in FEATURE_SPEC section 5 gets exercised. State is unaffected because only `TRANSFER` changes it. |
+| D-21 | Labels never enter the live path: the ETL writes `replay_pool_events.parquet` (no label) and `replay_pool_labels.parquet` separately; the producer container mounts only the events file; evaluation joins offline on the row number in `ps-<row>`. | Makes "the label cannot leak into Flow A" true by construction, matching the label-free `transactions` table. |
+| D-22 | The `model_versions` registration script and the priming ETL live in `core-api/scripts/` and write straight to Postgres. | D-5 restricts only `transactions` and `fraud_predictions`; TASKS.md gives the `model_versions` and `etl_runs` writers to Bibek. |
+| D-23 | `model_versions.metrics` = `{"validation": <artifact metrics>, "test": <baseline_metrics.json entry>}`. | The test split was read once and frozen; a labelled key stops anyone reading it as a selection metric. |
+
 ---
 
 ## Sprint 1 is done when

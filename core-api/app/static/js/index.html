@@ -1,0 +1,182 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FraudGuard AI | Dashboard</title>
+
+   <link rel="stylesheet" href="style.css">
+
+<script src="dashboard.js"></script>
+</head>
+
+<body>
+<div class="app">
+
+    <!-- Sidebar -->
+    <aside class="sidebar">
+        <div class="brand">
+            <i class="fa-solid fa-shield-halved"></i>
+            <span>FraudGuard <b></b></span>
+        </div>
+
+        <p class="menu-label">MAIN MENU</p>
+
+        <a href="dashboard.html" class="nav-link active">
+            <i class="fa-solid fa-chart-pie"></i> Dashboard
+        </a>
+
+        <a href="transactions.html" class="nav-link">
+            <i class="fa-solid fa-money-bill-transfer"></i> Transactions
+        </a>
+<a href="watchlist.html" class="nav-link">
+    <i class="fa-solid fa-eye"></i>
+    Watchlist
+</a>
+        <a href="fraud-alerts.html" class="nav-link">
+            <i class="fa-solid fa-triangle-exclamation"></i> Fraud Alerts
+            <span class="alert-count">5</span>
+        </a>
+
+        <a href="reports.html" class="nav-link">
+            <i class="fa-solid fa-chart-line"></i> Reports
+        </a>
+
+        <p class="menu-label mt-4">MANAGEMENT</p>
+
+        <a href="users.html" class="nav-link">
+            <i class="fa-solid fa-users"></i> Users
+        </a>
+
+        <a href="settings.html" class="nav-link">
+            <i class="fa-solid fa-gear"></i> Settings
+        </a>
+
+        <div class="sidebar-bottom">
+            <i class="fa-solid fa-circle-user"></i>
+            <div>
+                <strong>Administrator</strong>
+                <small>System Admin</small>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main-content">
+
+        <header class="topbar">
+            <div>
+                <h4>Dashboard Overview</h4>
+                <p>Monitor financial transactions and fraud activities.</p>
+            </div>
+
+            <div class="top-actions">
+                <span class="live-status">
+                    <span class="live-dot"></span> System Online
+                </span>
+                <i class="fa-regular fa-bell notification"></i>
+                <span class="avatar">A</span>
+            </div>
+        </header>
+
+        <!-- Statistics -->
+        <section class="stats-grid">
+
+            <div class="stat-card">
+                <div class="stat-icon blue">
+                    <i class="fa-solid fa-money-bill-transfer"></i>
+                </div>
+                <p>Total Transactions</p>
+                <h3>12,450</h3>
+                <small>+12.5% from last month</small>
+            </div>
+
+            <div class="stat-card">
+                <div class="stat-icon green">
+                    <i class="fa-solid fa-circle-check"></i>
+                </div>
+                <p>Legitimate Transactions</p>
+                <h3>11,982</h3>
+                <small>96.2% of total transactions</small>
+            </div>
+
+            <div class="stat-card">
+                <div class="stat-icon red">
+                    <i class="fa-solid fa-shield-virus"></i>
+                </div>
+                <p>Fraud Detected</p>
+                <h3>128</h3>
+                <small>Requires investigation</small>
+            </div>
+
+            <div class="stat-card">
+                <div class="stat-icon orange">
+                    <i class="fa-solid fa-clock"></i>
+                </div>
+                <p>Pending Review</p>
+                <h3>340</h3>
+                <small>Awaiting manual review</small>
+            </div>
+
+        </section>
+
+        <!-- Charts -->
+        <section class="charts-grid">
+
+            <div class="panel">
+                <div class="panel-heading">
+                    <h5>Transaction Analytics</h5>
+                    <span>Last 7 days</span>
+                </div>
+                <canvas id="transactionChart"></canvas>
+            </div>
+
+            <div class="panel">
+                <div class="panel-heading">
+                    <h5>Transaction Distribution</h5>
+                </div>
+                <canvas id="fraudChart"></canvas>
+            </div>
+
+        </section>
+
+        <!-- Transactions -->
+        <section class="panel transaction-panel">
+            <div class="panel-heading">
+                <h5>Recent Transactions</h5>
+                <a href="transactions.html">View All</a>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table custom-table">
+                    <thead>
+                        <tr>
+                            <th>Transaction ID</th>
+                            <th>Customer</th>
+                            <th>Amount</th>
+                            <th>Location</th>
+                            <th>Risk Score</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+
+                    <tbody id="transactionTable">
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <footer>
+            FraudGuard AI © 2026 | Financial Fraud Monitoring System
+            <p>Decision-support tool. Fraud scores are indicative and require human review.</p>
+        </footer>
+
+    </main>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="assets/js/dashboard.js"></script>
+
+</body>
+</html>

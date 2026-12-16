@@ -44,8 +44,8 @@
         condition: service_healthy
       redis:
         condition: service_healthy
-    expose:
-      - "8000"
+    ports:
+      - "127.0.0.1:8000:8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval: 15s
@@ -62,6 +62,8 @@
       - "./nginx.conf:/etc/nginx/conf.d/default.conf:ro"
     depends_on:
       core-api:
+        condition: service_healthy
+      inference-service:
         condition: service_healthy
 
   inference-service:
@@ -91,11 +93,11 @@
     env_file: .env
     environment:
       REDIS_URL: redis://redis:6379/0
-      PAYSIM_CSV_PATH: /app/data/raw/paysim.csv
-      PAYSIM_MAX_EVENTS: "100"
+      PAYSIM_CSV_PATH: /app/data/paysim_replay_events.csv
+      PAYSIM_MAX_EVENTS: "0"
       PAYSIM_BATCH_SIZE: "250"
     volumes:
-      - ./data:/app/data:ro
+      - ./data/replay:/app/data:ro
     depends_on:
       redis:
         condition: service_healthy
@@ -111,6 +113,7 @@
       REDIS_URL: redis://redis:6379/0
       INFERENCE_SERVICE_URL: http://inference-service:8001
       CORE_API_URL: http://core-api:8000
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?Set INTERNAL_API_TOKEN in .env}
     depends_on:
       redis:
         condition: service_healthy
@@ -145,6 +148,7 @@
       NEPSE_STREAM: transactions.nepse
       NEPSE_ANALYSIS_STREAM: transactions.nepse.analysis
       CORE_API_URL: http://core-api:8000
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?Set INTERNAL_API_TOKEN in .env}
     depends_on:
       redis:
         condition: service_healthy

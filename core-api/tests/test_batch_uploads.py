@@ -9,6 +9,7 @@ from app.routers.batch_uploads import (
     MAX_UPLOAD_ROWS,
     REQUIRED_COLUMNS,
     _read_csv,
+    _validate_rows,
 )
 
 
@@ -107,6 +108,42 @@ def test_row_limit_is_enforced(monkeypatch):
         _read_csv(frame.to_csv(index=False).encode())
 
     assert exc.value.status_code == 413
+
+
+def test_validate_rows_reports_bad_rows_and_caps_details():
+    rows = [
+        {
+            "step": 1,
+            "type": "TRANSFER",
+            "amount": 100.0,
+            "nameOrig": "C1",
+            "oldbalanceOrg": 200.0,
+            "newbalanceOrig": 100.0,
+            "nameDest": "C2",
+            "oldbalanceDest": 0.0,
+            "newbalanceDest": 100.0,
+        },
+        {
+            "step": 2,
+            "type": "INVALID_TYPE",
+            "amount": -50.0,
+            "nameOrig": "C3",
+            "oldbalanceOrg": 200.0,
+            "newbalanceOrig": 100.0,
+            "nameDest": "C4",
+            "oldbalanceDest": 0.0,
+            "newbalanceDest": 100.0,
+        },
+    ]
+    valid_indices, rejected_details, rejected_count = _validate_rows(
+        pd.DataFrame(rows)
+    )
+
+    assert valid_indices == [0]
+    assert rejected_count == 1
+    assert len(rejected_details) == 1
+    assert rejected_details[0]["row"] == 2
+    assert rejected_details[0]["error"]
 
 
 # ---------------------------------------------------------------------------
@@ -258,6 +295,8 @@ async def test_analyst_batch_upload_persists_transactions_and_predictions(
     assert body["total_rows"] == 2
     assert body["scored_rows"] == 2
     assert body["skipped_rows"] == 0
+    assert body["rejected_rows"] == 0
+    assert body["rejected"] == []
     assert body["model_version"] == TEST_MODEL_VERSION
     assert body["risk_tier_counts"]["APPROVE"] == 2
 

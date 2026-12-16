@@ -16,6 +16,7 @@ data/cache/*.parquet
 !data/raw/.gitkeep
 !data/cache/.gitkeep
 data/
+data/replay_labels/
 
 # Model artifacts Ã¢â‚¬â€ large binaries stay out of Git history
 *.pkl
@@ -41,4 +42,5 @@ docs/fraud_detection.pdf
 *.before-*
 *.before_*
 
-!models/random_forest_v1.0.0.joblib
+status.txt
+tree.txt

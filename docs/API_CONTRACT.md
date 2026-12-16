@@ -2,7 +2,7 @@
 
 **Status:** Implemented and verified against the current backend.
 **Owner:** Backend implementation.
-**Last reviewed:** 14 December 2026.
+**Last reviewed:** 16 December 2026.
 
 This document describes the actual HTTP contract between `inference-service`, the PaySim worker, and `core-api`.
 
@@ -26,19 +26,18 @@ The browser does not call `inference-service`. Internal service communication us
 
 | Setting | Verified value |
 |---|---|
-| Model version | `random-forest-v1.0.0` |
-| Algorithm | `RandomForestClassifier` |
+| Model version | `xgb-0001` |
+| Algorithm | XGBoost (`xgboost-cpu==3.2.0`) |
 | Feature schema | `1.0.0` |
 | Feature count | 12 |
-| Review threshold | `0.50` |
-| High-risk threshold | `0.90` |
-| Artifact validation threshold | `0.7199605876769428` |
+| Artifact | `models/xgb-0001.joblib` |
+| Artifact SHA-256 | `C222C4D723FA760EA10FB1511716DCF5F929A59FC70E18216629F2C6533AD65A` |
+| Review threshold | `0.6987002789974213` |
+| High-risk threshold | `0.7088562846183777` |
 
-The artifact validation threshold is a model-evaluation value. It is not the same as either runtime risk-tier threshold.
+The model version, feature schema, feature names, and risk-tier thresholds are loaded from the model artifact. They are returned in each successful prediction response and must match the metadata registered in core-api.
 
-The runtime thresholds are supplied through inference-service settings. They are echoed in each successful prediction response.
-
-The current thresholds are development configuration values and are not approved production thresholds.
+These are development thresholds selected on synthetic PaySim data. They are not approved production thresholds or evidence of real-world performance in Nepal. The artifact digest identifies the local artifact; recalculate it whenever the artifact file changes.
 
 The feature schema is frozen at `1.0.0`. The feature definitions and ordering are maintained in `docs/FEATURE_SPEC.md` and the model artifact.
 
@@ -146,11 +145,11 @@ Example response:
 
 ```json
 {
-  "model_version": "random-forest-v1.0.0",
+  "model_version": "xgb-0001",
   "feature_schema_version": "1.0.0",
   "thresholds": {
-    "review": 0.5,
-    "high_risk": 0.9
+    "review": 0.6987002789974213,
+    "high_risk": 0.7088562846183777
   },
   "predictions": [
     {
@@ -163,11 +162,11 @@ Example response:
 }
 ```
 
-The probability in this example is illustrative.
+The probability in this example is illustrative. It is not a calibrated real-world probability of fraud.
 
 ### Risk-tier rules
 
-The service uses the runtime thresholds supplied through its configuration:
+The service uses the thresholds loaded from the model artifact:
 
 | Condition | Risk tier |
 |---|---|
@@ -187,15 +186,13 @@ The following reflects the current FastAPI implementation.
 
 | HTTP status | Condition | Response behavior | Client action |
 |---|---|---|---|
-| 401 | Missing or invalid internal token | Authentication error using FastAPI `detail` | Fix credentials; do not retry unchanged. |
-| 409 | Feature schema version differs from the loaded model | FastAPI `detail` error | Resolve the schema/model deployment mismatch. |
-| 422 | Invalid request body, invalid feature values, or feature-name mismatch | FastAPI validation or `detail` error | Correct the request; do not retry unchanged. |
-| 503 | Model bundle is not ready | `detail` indicates inference model is not ready | Retry with bounded backoff. |
-| 500 | Unexpected inference failure | `detail` indicates model inference failed | Apply bounded retry policy and log the failure. |
+| 401 | Missing or invalid internal token | `ErrorResponse` with code `UNAUTHORIZED` | Fix credentials; do not retry unchanged. |
+| 409 | Feature schema version or feature names differ from the loaded model | `ErrorResponse` with code `FEATURE_SCHEMA_MISMATCH` | Resolve the schema/model deployment mismatch. |
+| 422 | Invalid request body or feature values | `{"detail":[...]}` containing `type`, `loc`, and `msg`; request values are not echoed | Correct the request; do not retry unchanged. |
+| 503 | Model artifact is unavailable | `ErrorResponse` with code `MODEL_NOT_LOADED` | Restore the artifact, then retry with bounded backoff. |
+| 500 | Unexpected service error | `ErrorResponse` with code `INTERNAL_ERROR` | Apply bounded retry policy and log the failure. |
 
-Important implementation distinction:
-
-`shared/schemas/predict.py` defines an `ErrorResponse` model, but the current `/predict` route does not use that model for its error responses. The actual HTTP errors use FastAPI's standard `detail` response format.
+The service uses the shared `ErrorResponse` model for 401, 409, 503, and 500 responses. FastAPI request-validation failures use the separate `detail` response shown above.
 
 In particular:
 1. **Timeout:** set an explicit client timeout (starting value 2 s, configurable via `pydantic-settings`; re-tune once real latency is measured).
@@ -205,12 +202,12 @@ In particular:
 5. **Duplicates:** retries and redeliveries can process an event twice. Member B's schema should make writes idempotent, for example a unique constraint on `(transaction_id, model_version)` in `fraud_predictions`.
 
 - Schema-version mismatch is HTTP `409`.
-- Feature-name mismatch is HTTP `422`.
+- Feature-name mismatch is HTTP `409`.
 - Request validation errors are HTTP `422`.
 - Model-not-ready is HTTP `503`.
 - Inference failure is HTTP `500`.
 
-Clients must not assume that all these errors return a custom `code` field.
+Clients should inspect the response body for the documented error shape and code.
 
 ## 7. Health endpoint
 
@@ -219,19 +216,24 @@ Clients must not assume that all these errors return a custom `code` field.
 | Method | `GET` |
 | Path | `/health` |
 
-When the model is loaded, the endpoint returns HTTP `200` with model and schema information.
+When the model is loaded, the endpoint returns HTTP `200`. It intentionally reports service readiness only; it does not expose model metadata.
 
-Example:
+Example response:
 
 ```json
 {
-  "status": "healthy",
-  "model_version": "random-forest-v1.0.0",
-  "feature_schema_version": "1.0.0"
+  "status": "ok"
 }
 ```
 
-When the model bundle is not ready, the endpoint returns HTTP `503`.
+When the model artifact is not loaded, the endpoint returns HTTP `503`:
+
+```json
+{
+  "code": "MODEL_NOT_LOADED",
+  "message": "Model artifact is not loaded."
+}
+```
 
 The health endpoint is used by Docker Compose health checks and service readiness checks. It is not a prediction endpoint.
 
@@ -267,7 +269,7 @@ The upload's transaction and prediction writes are committed atomically by core-
 | B: NEPSE floorsheet | No | Separate rolling z-score and rule-based anomaly analysis. |
 | C: CSV upload | Yes | core-api computes features and sends chunks to inference-service. |
 
-Flow B is not part of the PaySim Random Forest prediction contract.
+Flow B is not part of the PaySim XGBoost prediction contract.
 
 Flow C uses the shared feature implementation with fresh in-memory feature state for each upload. It does not use a persistent Redis stream state for batch uploads.
 
@@ -343,13 +345,11 @@ The difference between these timestamps can be used to measure the application's
 It returns synthetic probabilities and uses mock-only thresholds of `0.30` and `0.80`.
 
 It may be used for isolated client development, but it must not be used for the final backend demonstration or reported as model output.
-## 13. Additions (accepted by Bibek, 5 Dec 2026, decision D-6, and the 401 and /health additions (13 Dec 2026).)
-
-The real service uses the registered model version and its configured runtime thresholds.
-
 ## 13. Contract maintenance
-1. **`GET /health`** on `inference-service`: returns 200 once the model is loaded, 503 before. Docker Compose healthchecks and `depends_on: condition: service_healthy` need something to poll. README says "`/predict` only", which I read as "only model functionality", but you may read it more strictly.
-2. **Shared secret between services:** a header such as `X-Internal-Token`, value from `.env` via `pydantic-settings`, checked by `inference-service`. The network is already internal, so this is defence in depth, and a cheap answer to "what stops another container calling `/predict`?" in the viva.  **Decided (D-16):** the token is checked on `POST /predict` only, compared in constant time; a missing or wrong token gives `401` with `ErrorResponse` code `UNAUTHORIZED`. `GET /health` needs no token and returns `{"status": "ok"}` (200) or an `ErrorResponse` with `MODEL_NOT_LOADED` (503), so a Compose healthcheck does not need the secret.
+
+The active service loads the model version and thresholds from the artifact. core-api independently checks prediction metadata against its registered `xgb-0001` model record.
+
+The internal token is checked on `POST /predict` only, using constant-time comparison. A missing or invalid token returns HTTP `401` with `UNAUTHORIZED`. `GET /health` needs no token and returns `{"status":"ok"}` when the model is loaded, or HTTP `503` with `MODEL_NOT_LOADED` otherwise.
 
 Changes to the request or response schema must be reviewed together with:
 
@@ -370,8 +370,9 @@ The contract is grounded in the following implementation files:
 
 | File | Responsibility |
 |---|---|
-| `inference-service/app/main.py` | `/health`, `/predict`, authentication, validation, scoring, and error handling. |
-| `inference-service/app/model_loader.py` | Model artifact and feature schema compatibility. |
+| `inference-service/inference_app/main.py` | `/health`, `/predict`, authentication, validation, scoring, and error handling. |
+| `inference-service/inference_app/model_store.py` | Model artifact and feature schema compatibility. |
+| `inference-service/inference_app/security.py` | Internal-token validation. |
 | `shared/schemas/predict.py` | Pydantic request and response models and risk-tier logic. |
 | `shared/features/core.py` | Frozen shared feature schema and feature computation. |
 | `core-api/app/routers/internal_predictions.py` | Internal prediction validation and persistence. |
