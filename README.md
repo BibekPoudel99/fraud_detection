@@ -116,9 +116,11 @@ This section documents the concrete technical decisions made once the supervisor
 
 ### 5.7 Password hashing
 
-**Decision:** `passlib` with the `bcrypt` scheme — unchanged from the original plan, framework-independent.
+**Decision:** use the `bcrypt` library directly through the shared `core-api/app/services/passwords.py` module. The implementation pins `bcrypt==4.0.1`.
 
-**Compatibility note (2 Nov 2026):** `passlib` 1.7.4 was last released in January 2020 and is reported to fail with `bcrypt` 4.1 and newer (`AttributeError` on `bcrypt.__about__`, `ValueError` on password length). The pinned `requirements.txt` therefore fixes a compatible `bcrypt` (reports suggest `4.0.1`), or the code calls `bcrypt` directly. This is verified by the login test, not assumed.
+**Enforcement:** registration and the development seed script use the shared `hash_password()` function. Login uses the shared `verify_password()` function. Passwords are limited to 72 UTF-8 bytes before bcrypt processing; they are rejected rather than silently truncated. Login tests verify the configured bcrypt implementation.
+
+**Pending integration:** the Users CRUD implementation is a later task. It must use this same shared password service when password creation or changes are implemented.
 
 ### 5.8 Updated architecture diagram
 
@@ -195,7 +197,7 @@ This section documents the concrete technical decisions made once the supervisor
 | Reverse proxy | Nginx | |
 | Application | **FastAPI** (`core-api`) | Confirmed with supervisor — replaces Flask entirely |
 | Inference | **FastAPI** (`inference-service`), separate process | Loads model artifact once; never retrains per request |
-| Auth | Redis-backed server-side sessions (opaque session-ID cookie; `starsessions` or custom middleware), `passlib[bcrypt]` with a compatible `bcrypt` pin | Satisfies literal session-timeout/regeneration/logout spec wording; see 5.2 and 5.7 |
+| Auth | Custom Redis-backed server-side session middleware, opaque session-ID cookie, direct `bcrypt` via shared password service | Session rotation, idle TTL renewal, logout invalidation, and Origin checks; see 5.2, 5.7, and `docs/AUTHENTICATION_DESIGN.md` |
 | ORM / migrations | SQLAlchemy 2.0 (async, `asyncpg`), Alembic | Async end-to-end, versioned schema |
 | Validation | Pydantic v2 | Shared across API requests, CSV rows, and stream events |
 | Real-time bus | Redis Streams (`XADD`/`XREADGROUP`) | Also doubles as the session store (Section 5.2) |

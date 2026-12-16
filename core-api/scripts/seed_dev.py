@@ -1,4 +1,4 @@
-"""Dev-only seed: the three roles and one user per role. Passwords come from the environment,
+﻿"""Dev-only seed: the three roles and one user per role. Passwords come from the environment,
 never from the code. Refuses to run unless ENV=dev.
 
 Run from the core-api folder (PowerShell, .venv active, after `alembic upgrade head`):
@@ -13,7 +13,6 @@ The hash is a standard bcrypt ($2b$) hash, so it verifies with the bcrypt librar
 import asyncio
 import os
 
-import bcrypt
 from sqlalchemy import select
 from pathlib import Path
 from dotenv import load_dotenv
@@ -22,6 +21,7 @@ from app.config import get_settings
 from app.constants import RoleName
 from app.db import get_sessionmaker
 from app.models import Role, User
+from app.services.passwords import hash_password
 
 load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=False)
 ROLE_DESCRIPTIONS = {
@@ -64,11 +64,11 @@ async def main() -> None:
         for name in RoleName:
             email = SEED_EMAILS[name]
             if await db.scalar(select(User).where(User.email == email)) is None:
-                hashed = bcrypt.hashpw(passwords[name].encode("utf-8"), bcrypt.gensalt())
+                hashed = hash_password(passwords[name])
                 db.add(
                     User(
                         email=email,
-                        password_hash=hashed.decode("ascii"),
+                        password_hash=hashed,
                         role_id=roles[name].id,
                         is_active=True,
                     )

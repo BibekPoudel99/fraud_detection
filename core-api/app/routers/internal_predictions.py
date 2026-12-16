@@ -17,6 +17,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.models.prediction import FraudPrediction, ModelVersion
 from app.models.transaction import Transaction
+from shared.features import FEATURE_NAMES, FEATURE_SCHEMA_VERSION
 
 
 router = APIRouter(
@@ -70,6 +71,15 @@ class InternalPredictionRequest(BaseModel):
             raise ValueError("Invalid model_version format")
         return value
 
+    @field_validator("feature_schema_version")
+    @classmethod
+    def validate_feature_schema_version(cls, value: str) -> str:
+        if value != FEATURE_SCHEMA_VERSION:
+            raise ValueError(
+                f"feature_schema_version must be {FEATURE_SCHEMA_VERSION}"
+            )
+        return value
+
     @field_validator("event_ingested_at")
     @classmethod
     def require_timezone(cls, value: datetime) -> datetime:
@@ -84,8 +94,35 @@ class InternalPredictionRequest(BaseModel):
     ) -> dict[str, FiniteNumber]:
         if any(not name.strip() for name in value):
             raise ValueError("Feature names cannot be empty")
+        expected = set(FEATURE_NAMES)
+        supplied = set(value)
+        if supplied != expected:
+            missing = sorted(expected - supplied)
+            unexpected = sorted(supplied - expected)
+            raise ValueError(
+                f"Feature names do not match schema; missing={missing}, "
+                f"unexpected={unexpected}"
+            )
         return value
 
+
+def _prediction_matches(
+    existing: FraudPrediction,
+    payload: InternalPredictionRequest,
+) -> bool:
+    """Return whether a retry carries the exact previously stored decision."""
+    incoming_features = {
+        key: float(value) for key, value in payload.features.items()
+    }
+    return (
+        existing.fraud_probability == float(payload.fraud_probability)
+        and existing.risk_tier == payload.risk_tier
+        and existing.threshold_review == float(payload.threshold_review)
+        and existing.threshold_high_risk == float(payload.threshold_high_risk)
+        and existing.features == incoming_features
+        and existing.inference_ms == float(payload.inference_ms)
+        and existing.event_ingested_at == payload.event_ingested_at
+    )
 
 def _risk_tier(
     probability: float,
@@ -263,25 +300,31 @@ async def create_internal_prediction(
 
         # A previous delivery already stored this transaction/model pair.
         existing_result = await db.execute(
-            select(FraudPrediction.id).where(
+            select(FraudPrediction).where(
                 FraudPrediction.transaction_id
                 == payload.transaction.transaction_id,
                 FraudPrediction.model_version == payload.model_version,
             )
         )
-        existing_id = existing_result.scalar_one_or_none()
+        existing_prediction = existing_result.scalar_one_or_none()
 
-        if existing_id is None:
+        if existing_prediction is None:
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail="Prediction insert conflict but existing row was not found",
+            )
+
+        if not _prediction_matches(existing_prediction, payload):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Prediction identity already exists with different prediction data",
             )
 
         await db.commit()
         response.status_code = status.HTTP_200_OK
 
         return {
-            "prediction_id": existing_id,
+            "prediction_id": existing_prediction.id,
             "created": False,
         }
 

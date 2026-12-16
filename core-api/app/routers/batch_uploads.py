@@ -187,7 +187,7 @@ def _metadata_matches(
 async def upload_and_score_csv(
     file: UploadFile = File(...),
     user: CurrentUser = Depends(
-        require_role(RoleName.ADMIN, RoleName.CUSTOMER)
+        require_role(RoleName.ADMIN, RoleName.FRAUD_ANALYST)
     ),
     db: AsyncSession = Depends(get_db),
 ) -> dict:

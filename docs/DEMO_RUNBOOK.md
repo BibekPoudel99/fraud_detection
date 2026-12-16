@@ -682,7 +682,7 @@ Register a customer account if one is not already available:
 
 
 
-`POST /api/auth/register`
+`POST /auth/register`
 
 
 
@@ -708,7 +708,7 @@ Log in using:
 
 
 
-`POST /api/auth/login`
+`POST /auth/login`
 
 
 
@@ -768,13 +768,13 @@ The Core API is the database writer. The batch route uses the same inference mod
 
 |---|---|---|
 
-| POST | `/api/auth/register` | Create customer account |
+| POST | `/auth/register` | Create customer account |
 
-| POST | `/api/auth/login` | Authenticate and establish session |
+| POST | `/auth/login` | Authenticate and establish session |
 
-| GET | `/api/auth/me` | Retrieve current user |
+| GET | `/whoami` | Retrieve current user |
 
-| POST | `/api/auth/logout` | End session |
+| POST | `/auth/logout` | End session |
 
 
 

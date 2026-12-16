@@ -15,6 +15,7 @@ from redis.asyncio import Redis
 from app.config import get_settings
 from app.db import get_engine
 from app.errors import register_exception_handlers
+from app.internal_auth_middleware import InternalPredictionAuthMiddleware
 from app.routers import all_routers
 from app.session import RedisSessionMiddleware
 from app.templating import STATIC_DIR
@@ -53,6 +54,7 @@ def create_app() -> FastAPI:
     # Add session middleware first. CORS is added afterwards so it is
     # the outermost middleware and can handle browser preflight requests.
     app.add_middleware(RedisSessionMiddleware)
+    app.add_middleware(InternalPredictionAuthMiddleware)
 
     app.add_middleware(
         CORSMiddleware,

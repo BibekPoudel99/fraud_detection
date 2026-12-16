@@ -7,6 +7,7 @@ order. If two PRs touch these lines, a merge conflict is expected; keep both lin
 from fastapi import APIRouter
 
 from . import (
+    _stubs,
     auth,
     batch_uploads,
     health,
@@ -14,16 +15,20 @@ from . import (
     internal_predictions,
     reviews,
     transactions,
+    users,
 )
 
 
 def all_routers() -> list[APIRouter]:
     return [
+        _stubs.router,
         health.router,
         auth.router,
+        auth.identity_router,
         internal_predictions.router,
         internal_nepse.router,
         transactions.router,
         reviews.router,
         batch_uploads.router,
+        users.router,
     ]
