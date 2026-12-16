@@ -1,4 +1,4 @@
-﻿"""Idempotently seed application roles and register the development Random Forest model."""
+﻿"""Idempotently seed application roles and register the development model."""
 
 import asyncio
 import sys
@@ -16,67 +16,83 @@ ROLES = {
     "customer": "Standard customer account",
 }
 
-MODEL_VERSION = "random-forest-v1.0.0"
+MODEL_VERSION = "xgb-0001"
 
 MODEL_METADATA = {
-    "algorithm": "RandomForestClassifier",
+    "algorithm": "xgboost",
     "hyperparameters": {
-        "n_estimators": 50,
-        "max_depth": 16,
-        "max_samples": 0.1,
-        "min_samples_leaf": 2,
-        "max_features": "sqrt",
-        "class_weight": "balanced_subsample",
-        "n_jobs": 2,
-        "random_state": 42,
-        "candidate": "baseline",
-        "experiment": "full_12_features",
-        "artifact_validation_threshold": 0.7199605876769428,
+        "n_estimators": 7,
+        "learning_rate": 0.1,
+        "subsample": 0.8,
+        "colsample_bytree": 0.8,
+        "tree_method": "hist",
+        "eval_metric": "aucpr",
+        "early_stopping_rounds": None,
+        "max_depth": 4,
+        "min_child_weight": 1,
+        "scale_pos_weight": 532.5766584090284,
+        "n_trees_chosen_by_early_stopping_on_validation": 7,
+        "n_jobs": 8,
     },
     "library_versions": {
-        "scikit-learn": "1.9.1",
+        "python": "3.11.5",
+        "platform": "Windows-10-10.0.26300-SP0",
         "numpy": "2.4.6",
+        "pandas": "3.0.5",
+        "scikit-learn": "1.9.1",
+        "xgboost": "3.2.0",
         "joblib": "1.6.0",
+        "pyarrow": "25.0.1",
     },
     "feature_schema_version": "1.0.0",
-    # Development-only decision thresholds. Not approved production thresholds.
-    "threshold_review": 0.50,
-    "threshold_high_risk": 0.90,
+    "threshold_review": 0.6987002789974213,
+    "threshold_high_risk": 0.7088562846183777,
     "metrics": {
-        "evaluation_split": "validation",
-        "candidate": "baseline",
-        "experiment": "full_12_features",
-        "feature_count": 12,
-        "feature_names": [
-            "type_is_transfer",
-            "log_amount",
-            "log_orig_balance_before",
-            "amount_to_orig_balance",
-            "orig_balance_zero",
-            "orig_drained",
-            "orig_balance_error",
-            "dest_balance_error",
-            "dest_old_balance_zero",
-            "dest_new_balance_zero",
-            "dest_inbound_transfer_count_24h",
-            "dest_has_prior_inbound_transfer",
-        ],
-        "artifact_validation_threshold": 0.7199605876769428,
-        "validation_average_precision": 1.0,
-        "validation_precision": 1.0,
-        "validation_recall": 1.0,
-        "validation_f1": 1.0,
-        "validation_confusion_matrix": [
-            [423278, 0],
-            [0, 570],
-        ],
-        "training_rows": 1938484,
-        "validation_rows": 423848,
-        "training_fraud": 3633,
-        "validation_fraud": 570,
+        "validation": {
+            "pr_auc": 1.0,
+            "review": {
+                "tp": 561, "fp": 0, "fn": 9, "tn": 423278,
+                "precision": 1.0,
+                "recall": 0.9842105263157894,
+                "f1": 0.9920424403183024,
+                "flagged": 561,
+                "flagged_per_1000": 1.323587701251392,
+            },
+            "high_risk": {
+                "tp": 530, "fp": 0, "fn": 40, "tn": 423278,
+                "precision": 1.0,
+                "recall": 0.9298245614035088,
+                "f1": 0.9636363636363636,
+                "flagged": 530,
+                "flagged_per_1000": 1.2504482739095146,
+            },
+        },
+        "test": {
+            "pr_auc": 0.9999999999999999,
+            "review": {
+                "tp": 1226, "fp": 0, "fn": 20, "tn": 273037,
+                "precision": 1.0,
+                "recall": 0.9839486356340289,
+                "f1": 0.9919093851132686,
+                "flagged": 1226,
+                "flagged_per_1000": 4.469835899417754,
+            },
+            "high_risk": {
+                "tp": 1154, "fp": 0, "fn": 92, "tn": 273037,
+                "precision": 1.0,
+                "recall": 0.9261637239165329,
+                "f1": 0.9616666666666667,
+                "flagged": 1154,
+                "flagged_per_1000": 4.207333301735798,
+            },
+            "tiers": {
+                "APPROVE": {"n": 273057, "fraud": 20},
+                "REVIEW": {"n": 72, "fraud": 72},
+                "HIGH_RISK": {"n": 1154, "fraud": 1154},
+            },
+        },
     },
-    # This is the path inside the inference-service container.
-    "artifact_path": "/app/models/random_forest_v1.0.0.joblib",
+    "artifact_path": "models/xgb-0001.joblib",
 }
 
 

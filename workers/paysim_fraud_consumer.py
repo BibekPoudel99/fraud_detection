@@ -1,7 +1,6 @@
 """Consume PaySim events and persist fraud predictions."""
 
 import asyncio
-import hashlib
 import json
 import logging
 import os
@@ -18,7 +17,15 @@ from shared.features import (
     compute_features,
     update_dest_state,
 )
-from shared.features.core import FEATURE_SCHEMA_VERSION
+from shared.features.core import FEATURE_SCHEMA_VERSION, SCORED_TYPES
+from shared.features.redis_store import (  # one definition of key + JSON format, shared with the priming ETL
+    PROCESSED_PREFIX,
+    STATE_PREFIX,
+    account_key,
+    load_account_state,
+    processed_key,
+    serialize_account_state,
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -40,13 +47,11 @@ CORE_API_URL = os.getenv(
 INTERNAL_API_TOKEN = os.environ["INTERNAL_API_TOKEN"]
 
 MAX_RETRIES = 3
+NON_RETRYABLE_STATUS_CODES = frozenset({400, 401, 403, 404, 409, 422})
 PENDING_MIN_IDLE_MS = 60_000
 XAUTOCLAIM_COUNT = 1
 RETRY_HASH = "fraud:paysim:retries"
 DLQ_STREAM = "fraud:paysim:failed"
-
-STATE_PREFIX = "fraud:paysim:state:"
-PROCESSED_PREFIX = "fraud:paysim:processed:"
 
 STATE_UPDATE_SCRIPT = """
 if redis.call('EXISTS', KEYS[2]) == 1 then
@@ -57,46 +62,8 @@ redis.call('SET', KEYS[2], '1')
 return 1
 """
 
-
-def account_key(account: str) -> str:
-    digest = hashlib.sha256(account.encode("utf-8")).hexdigest()
-    return STATE_PREFIX + digest
-
-
-def processed_key(transaction_id: str) -> str:
-    digest = hashlib.sha256(transaction_id.encode("utf-8")).hexdigest()
-    return PROCESSED_PREFIX + digest
-
-
-def load_account_state(raw: str | None) -> AccountState:
-    if not raw:
-        return AccountState(inbound=(), inbound_total=0)
-
-    data = json.loads(raw)
-    return AccountState(
-        inbound=tuple(
-            (int(item[0]), float(item[1]))
-            for item in data["inbound"]
-        ),
-        inbound_total=int(data["inbound_total"]),
-    )
-
-
-def serialize_account_state(state: AccountState) -> str:
-    return json.dumps({
-        "inbound": list(state.inbound),
-        "inbound_total": state.inbound_total,
-    })
-
-
-async def process_message(
-    redis: Redis,
-    http: httpx.AsyncClient,
-    message_id: str,
-    fields: dict[str, str],
-) -> None:
-    transaction_id = fields["transaction_id"]
-    event = TransactionEvent(
+def event_from_fields(fields: dict[str, str]) -> TransactionEvent:
+    return TransactionEvent(
         step=int(fields["step"]),
         type=fields["type"],
         amount=float(fields["amount"]),
@@ -107,6 +74,45 @@ async def process_message(
         oldbalance_dest=float(fields["oldbalance_dest"]),
         newbalance_dest=float(fields["newbalance_dest"]),
     )
+
+
+async def advance_state_without_scoring(redis: Redis, fields: dict[str, str]) -> None:
+    """Dead-letter path: apply the recipient-state update that scoring would have made.
+
+    FEATURE_SPEC section 5, step 5: state advances on the dead-letter path too, otherwise one
+    permanently failed TRANSFER leaves its recipient's later features wrong. It uses the same
+    marker script as the normal path, so running it twice for one transaction_id changes state once.
+    """
+    try:
+        event = event_from_fields(fields)
+    except Exception:
+        # A malformed event cannot be applied to state.
+        logger.exception("Dead-lettered event is unparseable; state not advanced")
+        return
+    if event.type != "TRANSFER":
+        return  # only a TRANSFER changes recipient state
+    state_key = account_key(event.name_dest)
+    dest_state = load_account_state(await redis.get(state_key))
+    new_state = update_dest_state(event, dest_state)
+    await redis.eval(
+        STATE_UPDATE_SCRIPT,
+        2,
+        state_key,
+        processed_key(fields["transaction_id"]),
+        serialize_account_state(new_state),
+    )
+
+async def process_message(
+    redis: Redis,
+    http: httpx.AsyncClient,
+    message_id: str,
+    fields: dict[str, str],
+) -> None:
+    transaction_id = fields["transaction_id"]
+    event = event_from_fields(fields)
+
+    if event.type not in SCORED_TYPES:
+        return
 
     state_key = account_key(event.name_dest)
     marker_key = processed_key(transaction_id)
@@ -194,13 +200,55 @@ async def process_message(
     )
 
 
+def _is_non_retryable(exc: Exception) -> bool:
+    """Return True for malformed payloads or permanent 4xx rejections (API_CONTRACT 6, 8)."""
+    if isinstance(exc, (KeyError, ValueError, TypeError)):
+        return True
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code in NON_RETRYABLE_STATUS_CODES
+    return False
+
+
+async def _move_to_dlq(
+    redis: Redis,
+    message_id: str,
+    fields: dict[str, str],
+    exc: Exception,
+) -> None:
+    """Dead-letter an event, advance recipient state if needed, and acknowledge."""
+    await redis.xadd(
+        DLQ_STREAM,
+        {
+            "source_message_id": message_id,
+            "transaction_id": fields.get("transaction_id", "unknown"),
+            "error": str(exc)[:1000],
+            "failed_at": datetime.now().astimezone().isoformat(),
+            "payload": json.dumps(fields),
+        },
+    )
+
+    # State advances on the dead-letter path too (FEATURE_SPEC section 5, step 5).
+    await advance_state_without_scoring(redis, fields)
+
+    await redis.xack(STREAM, GROUP, message_id)
+
+    # DLQ delivery and acknowledgement succeeded; cleanup is best-effort.
+    try:
+        await redis.hdel(RETRY_HASH, message_id)
+    except Exception:
+        logger.exception(
+            "Could not clear DLQ retry counter for message_id=%s",
+            message_id,
+        )
+
+
 async def handle_message(
     redis: Redis,
     http: httpx.AsyncClient,
     message_id: str,
     fields: dict[str, str],
 ) -> None:
-    """Process, acknowledge, retry, or dead-letter one PaySim message."""
+    """Process, acknowledge, retry with backoff, or dead-letter one PaySim message."""
     try:
         await process_message(
             redis,
@@ -222,6 +270,15 @@ async def handle_message(
             )
 
     except Exception as exc:
+        if _is_non_retryable(exc):
+            logger.error(
+                "Message %s failed with non-retryable error; moving to DLQ: %s",
+                message_id,
+                exc,
+            )
+            await _move_to_dlq(redis, message_id, fields, exc)
+            return
+
         attempts = await redis.hincrby(
             RETRY_HASH,
             message_id,
@@ -236,31 +293,15 @@ async def handle_message(
         )
 
         if attempts >= MAX_RETRIES:
-            await redis.xadd(
-                DLQ_STREAM,
-                {
-                    "source_message_id": message_id,
-                    "transaction_id": fields.get(
-                        "transaction_id", "unknown"
-                    ),
-                    "error": str(exc)[:1000],
-                    "failed_at": datetime.now()
-                    .astimezone()
-                    .isoformat(),
-                    "payload": json.dumps(fields),
-                },
+            await _move_to_dlq(redis, message_id, fields, exc)
+        else:
+            delay = min(2 ** (attempts - 1), 5)
+            logger.warning(
+                "Retrying PaySim message %s in %s seconds",
+                message_id,
+                delay,
             )
-
-            await redis.xack(STREAM, GROUP, message_id)
-
-            # DLQ delivery and acknowledgement succeeded.
-            try:
-                await redis.hdel(RETRY_HASH, message_id)
-            except Exception:
-                logger.exception(
-                    "Could not clear DLQ retry counter for message_id=%s",
-                    message_id,
-                )
+            await asyncio.sleep(delay)
 
 
 

@@ -7,13 +7,14 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.constants import RoleName
+from app.constants import REVIEW_STATUSES, RoleName
 from app.db import get_db
 from app.deps import CurrentUser, require_role
 from app.models.audit import AuditLog
 from app.models.casework import InvestigationNote
 from app.models.prediction import FraudPrediction
 from app.models.transaction import Transaction
+from app.models.user import User
 
 
 router = APIRouter(prefix="/api/reviews", tags=["fraud reviews"])
@@ -21,6 +22,14 @@ router = APIRouter(prefix="/api/reviews", tags=["fraud reviews"])
 ANALYST_ROLES = (
     RoleName.ADMIN,
     RoleName.FRAUD_ANALYST,
+)
+
+REVIEWABLE_SOURCES = ("replay", "batch_upload")
+REVIEWABLE_TIERS = ("REVIEW", "HIGH_RISK")
+DISCLAIMER_TEXT = (
+    "This is a probability-based decision-support estimate, not a fraud "
+    "determination. All flagged transactions require human review before "
+    "action is taken."
 )
 
 
@@ -64,30 +73,68 @@ def latest_audit_id_subquery():
 
 @router.get("")
 async def list_review_queue(
-    limit: int = Query(default=50, ge=1, le=100),
-    offset: int = Query(default=0, ge=0),
+    review_status: str | None = Query(default=None),
+    risk_tier: str | None = Query(default=None),
+    date_from: datetime | None = Query(default=None),
+    date_to: datetime | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=25, ge=1, le=100),
     user: CurrentUser = Depends(require_role(*ANALYST_ROLES)),
     db: AsyncSession = Depends(get_db),
 ):
-    """List REVIEW and HIGH_RISK predictions without a final decision."""
+    """List REVIEW and HIGH_RISK predictions with optional filters and pagination."""
+
+    if review_status is not None and review_status not in REVIEW_STATUSES:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Invalid review_status: {review_status}",
+        )
+    if risk_tier is not None and risk_tier not in REVIEWABLE_TIERS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Invalid risk_tier for review queue: {risk_tier}",
+        )
 
     latest_audit_id = latest_audit_id_subquery()
 
-    statement = (
+    base_stmt = (
         select(FraudPrediction, Transaction, AuditLog)
         .join(
             Transaction,
             Transaction.transaction_id == FraudPrediction.transaction_id,
         )
         .outerjoin(AuditLog, AuditLog.id == latest_audit_id)
-        .where(FraudPrediction.risk_tier.in_(("REVIEW", "HIGH_RISK")))
-        .where(
-            (AuditLog.id.is_(None))
-            | (AuditLog.review_status == "PENDING")
+        .where(Transaction.source.in_(REVIEWABLE_SOURCES))
+    )
+
+    if risk_tier is not None:
+        base_stmt = base_stmt.where(FraudPrediction.risk_tier == risk_tier)
+    else:
+        base_stmt = base_stmt.where(FraudPrediction.risk_tier.in_(REVIEWABLE_TIERS))
+
+    if review_status is None or review_status == "PENDING":
+        base_stmt = base_stmt.where(
+            (AuditLog.id.is_(None)) | (AuditLog.review_status == "PENDING")
         )
-        .where(Transaction.source == "replay")
-        .order_by(FraudPrediction.decision_written_at.desc())
-        .limit(limit)
+    else:
+        base_stmt = base_stmt.where(AuditLog.review_status == review_status)
+
+    if date_from is not None:
+        base_stmt = base_stmt.where(FraudPrediction.decision_written_at >= date_from)
+    if date_to is not None:
+        base_stmt = base_stmt.where(FraudPrediction.decision_written_at <= date_to)
+
+    total = await db.scalar(
+        select(func.count()).select_from(base_stmt.order_by(None).subquery())
+    )
+
+    offset = (page - 1) * page_size
+    statement = (
+        base_stmt.order_by(
+            FraudPrediction.decision_written_at.desc(),
+            FraudPrediction.id.desc(),
+        )
+        .limit(page_size)
         .offset(offset)
     )
 
@@ -106,6 +153,7 @@ async def list_review_queue(
                 "fraud_probability": prediction.fraud_probability,
                 "risk_tier": prediction.risk_tier,
                 "model_version": prediction.model_version,
+                "source": transaction.source,
                 "review_status": (
                     audit.review_status if audit else "PENDING"
                 ),
@@ -113,8 +161,9 @@ async def list_review_queue(
             }
             for prediction, transaction, audit in rows
         ],
-        "limit": limit,
-        "offset": offset,
+        "total": total or 0,
+        "page": page,
+        "page_size": page_size,
     }
 
 
@@ -124,19 +173,16 @@ async def get_review_detail(
     user: CurrentUser = Depends(require_role(*ANALYST_ROLES)),
     db: AsyncSession = Depends(get_db),
 ):
-    """Inspect one prediction and its associated transaction."""
-
-    latest_audit_id = latest_audit_id_subquery()
+    """Inspect one prediction, its transaction, and full decision history."""
 
     statement = (
-        select(FraudPrediction, Transaction, AuditLog)
+        select(FraudPrediction, Transaction)
         .join(
             Transaction,
             Transaction.transaction_id == FraudPrediction.transaction_id,
         )
-        .outerjoin(AuditLog, AuditLog.id == latest_audit_id)
         .where(FraudPrediction.id == prediction_id)
-        .where(Transaction.source == "replay")
+        .where(Transaction.source.in_(REVIEWABLE_SOURCES))
     )
 
     result = await db.execute(statement)
@@ -148,7 +194,28 @@ async def get_review_detail(
             detail="Review prediction not found",
         )
 
-    prediction, transaction, audit = row
+    prediction, transaction = row
+
+    history_rows = (
+        await db.execute(
+            select(AuditLog, User.email)
+            .join(User, User.id == AuditLog.actor_user_id)
+            .where(AuditLog.prediction_id == prediction.id)
+            .order_by(AuditLog.created_at.asc(), AuditLog.id.asc())
+        )
+    ).all()
+
+    audit_history = [
+        {
+            "audit_id": entry.id,
+            "actor_user_id": entry.actor_user_id,
+            "actor_email": actor_email,
+            "review_status": entry.review_status,
+            "created_at": entry.created_at,
+        }
+        for entry, actor_email in history_rows
+    ]
+    latest_audit = audit_history[-1] if audit_history else None
 
     return {
         "prediction_id": prediction.id,
@@ -163,6 +230,7 @@ async def get_review_detail(
             "name_dest": transaction.name_dest,
             "oldbalance_dest": transaction.oldbalance_dest,
             "newbalance_dest": transaction.newbalance_dest,
+            "source": transaction.source,
             "created_at": transaction.created_at,
         },
         "prediction": {
@@ -176,17 +244,12 @@ async def get_review_detail(
             "event_ingested_at": prediction.event_ingested_at,
             "decision_written_at": prediction.decision_written_at,
         },
-        "review_status": audit.review_status if audit else "PENDING",
-        "audit": (
-            {
-                "audit_id": audit.id,
-                "actor_user_id": audit.actor_user_id,
-                "review_status": audit.review_status,
-                "created_at": audit.created_at,
-            }
-            if audit
-            else None
+        "review_status": (
+            latest_audit["review_status"] if latest_audit else "PENDING"
         ),
+        "audit": latest_audit,
+        "audit_history": audit_history,
+        "disclaimer": DISCLAIMER_TEXT,
     }
 
 
@@ -206,7 +269,7 @@ async def record_review_decision(
             Transaction.transaction_id == FraudPrediction.transaction_id,
         )
         .where(FraudPrediction.id == prediction_id)
-        .where(Transaction.source == "replay")
+        .where(Transaction.source.in_(REVIEWABLE_SOURCES))
     )
 
     row = result.one_or_none()
@@ -221,7 +284,7 @@ async def record_review_decision(
 
     if prediction.risk_tier == "APPROVE":
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="APPROVE predictions cannot enter the review workflow",
         )
 
@@ -264,7 +327,7 @@ async def list_investigation_notes(
             Transaction.transaction_id == FraudPrediction.transaction_id,
         )
         .where(FraudPrediction.id == prediction_id)
-        .where(Transaction.source == "replay")
+        .where(Transaction.source.in_(REVIEWABLE_SOURCES))
     )
 
     transaction_id = result.scalar_one_or_none()
@@ -315,7 +378,7 @@ async def add_investigation_note(
             Transaction.transaction_id == FraudPrediction.transaction_id,
         )
         .where(FraudPrediction.id == prediction_id)
-        .where(Transaction.source == "replay")
+        .where(Transaction.source.in_(REVIEWABLE_SOURCES))
     )
 
     transaction_id = result.scalar_one_or_none()
