@@ -4,7 +4,11 @@
 **Apprentice Project (BIT453CO) — Track B: AI/ML Integrated Application**
 Department of Information Technology, Himalayan Whitehouse International College (Purbanchal University)
 
-**Status: Title locked. Proposal defended. Architecture locked (this document).**
+**Status: Title locked. Proposal defended. Architecture locked. Implementation is in final verification.**
+
+**Implementation status (16 Dec 2026):** The core API, inference service, PaySim workers, and primary Jinja2 pages are implemented. The current automated run passed 58 shared/worker tests, 364 Core API tests against a temporary disposable PostgreSQL database, and 53 inference-service tests. `docker compose config --quiet`, the current Alembic head, and the Core API and inference health endpoints also passed on this machine. The PaySim consumer container was stopped, so this confirms the services and prior recorded Flow A runs—not an active replay at the time of this check. See [docs/DEMO_RUNBOOK.md](docs/DEMO_RUNBOOK.md) for run steps and [docs/flow_a_latency_run.md](docs/flow_a_latency_run.md) for measured Flow A results.
+
+The full UI quality pass, a second-machine clean-clone run, and final report/viva preparation remain open. NEPSE/Flow B is explicitly on hold and is excluded from current completion checks.
 
 ---
 
@@ -12,7 +16,7 @@ Department of Information Technology, Himalayan Whitehouse International College
 
 Nepal's digital payment ecosystem — led by platforms such as eSewa and IME Pay, and accelerated by NRB's QR-interoperability initiatives — has grown rapidly, with mobile banking transaction volume growing by over 40% year-on-year in 2024. Nepal Rastra Bank's Financial Intelligence Unit (FIU-Nepal) has documented that a majority of fraud-related suspicious transaction reports received through 2024 were cyber-enabled, and has explicitly recommended risk-based, real-time transaction monitoring. Recent Nepal-specific research (Gautam, 2026; Pant et al., 2026; Timalsina et al., 2026) confirms growing academic interest in AI-based fraud detection for Nepal, but each contribution is either a standalone model, a conceptual readiness framework, or an early-stage architecture — none is packaged as a complete, auditable, multi-tier web application with human review and persistent prediction logging.
 
-This project designs and implements such a system: a role-based, three-tier transaction-monitoring platform, built entirely on FastAPI, that trains and compares supervised machine-learning models on a labeled transaction dataset (PaySim), exposes the best model through an event-driven inference pipeline designed for near-real-time processing, logs every prediction for auditability, and routes suspicious transactions to a human fraud analyst for review. A batch/on-demand upload pathway allows an analyst to score an uploaded transaction file outside the live stream. A secondary, architecturally separate NEPSE market-activity module uses lightweight statistical anomaly detection. The current reproducible demonstration publishes explicitly synthetic floorsheet fixture events through the streaming pipeline; it demonstrates event processing and anomaly flagging, not detection of real market manipulation.
+This project designs and implements such a system: a role-based, three-tier transaction-monitoring platform, built entirely on FastAPI, that trains and compares supervised machine-learning models on a labeled transaction dataset (PaySim), exposes the best model through an event-driven inference pipeline designed for near-real-time processing, logs every prediction for auditability, and routes suspicious transactions to a human fraud analyst for review. A batch/on-demand upload pathway allows an analyst to score an uploaded transaction file outside the live stream. A secondary, architecturally separate NEPSE market-activity module uses lightweight statistical anomaly detection, but Flow B is currently on hold and is excluded from the active demo.
 
 **Detection scope, stated precisely:** this system detects **fraud transactions of type `TRANSFER` and `CASH_OUT` as labelled by PaySim**, which simulates account-takeover fund-draining (labels only ever appear on those two types). The two legs are not linked at the account level in the dataset (EDA gate G2: none of the 1,826 fraud cash-outs in the training split follows an inbound transfer to the same account within 24 hours), so the features do not model the transfer-then-withdrawal chain that FIU-Nepal documents as a red flag. It does not detect card-present fraud, merchant/POS fraud, loan fraud, money-laundering networks, or synthetic identity fraud.
 
@@ -74,7 +78,7 @@ This section documents the concrete technical decisions made once the supervisor
 - **`core-api`** — auth, RBAC, CRUD, dashboards, file upload, streaming orchestration.
 - **`inference-service`** — loads the trained model artifact once at startup, exposes a single `/predict` endpoint, does nothing else.
 
-**Why two services instead of one:** this directly satisfies the spec's Section 5.4 wording — "inference must be exposed through a server-side endpoint or service that the web application calls" — as a literal, demonstrable architecture rather than an internal function call inside one app. It also matches real production practice discussed in Section 9.2 (inference services scale and deploy independently of the main application, since model updates and traffic patterns differ from the rest of the app). Both services being FastAPI means one shared set of libraries, one shared Pydantic schema definitions package, and no framework-switching overhead — the "why two frameworks" complexity from the earlier Flask+FastAPI design is gone; this is "one framework, two processes," which is simpler.
+**Why two services instead of one:** this directly satisfies the spec's Section 5.4 wording — "inference must be exposed through a server-side endpoint or service that the web application calls" — as a literal, demonstrable architecture rather than an internal function call inside one app. It also matches the production hardening path discussed in Section 11.2, where inference scales and deploys independently of the main application. Both services being FastAPI means one shared set of libraries, one shared Pydantic schema definitions package, and no framework-switching overhead — the "why two frameworks" complexity from the earlier Flask+FastAPI design is gone; this is "one framework, two processes," which is simpler.
 
 **Alternative considered and rejected:** a single FastAPI app with inference as an internal module. Simpler to build, but weaker for the architecture diagram and doesn't demonstrate the client-calls-a-server-side-service pattern as concretely.
 
@@ -110,7 +114,7 @@ This section documents the concrete technical decisions made once the supervisor
 
 ### 5.6 Streaming consumers run as dedicated worker processes, not FastAPI background tasks
 
-**Decision:** Redis Streams producers/consumers (PaySim replay producer, PaySim fraud-scoring consumer, NEPSE ingestion producer, NEPSE anomaly consumer) run as **separate long-lived Python processes**, started as their own Docker Compose services — not as FastAPI `BackgroundTasks`, which are tied to a request's lifecycle and unsuitable for continuous, indefinite stream consumption.
+**Decision:** Redis Streams producers/consumers run as **separate long-lived Python processes**, started as their own Docker Compose services — not as FastAPI `BackgroundTasks`, which are tied to a request's lifecycle and unsuitable for continuous, indefinite stream consumption. PaySim workers are in the current demo scope; NEPSE workers exist but are on hold.
 
 **Why:** this is a correctness issue, not a style preference — a FastAPI background task runs only in the context of a request/response cycle and is not designed for a process that needs to run forever, independently, and keep working even if no one is currently hitting the API. Running consumers as their own services ensures continuous stream consumption independent of API request lifecycles.
 
@@ -120,7 +124,7 @@ This section documents the concrete technical decisions made once the supervisor
 
 **Enforcement:** registration and the development seed script use the shared `hash_password()` function. Login uses the shared `verify_password()` function. Passwords are limited to 72 UTF-8 bytes before bcrypt processing; they are rejected rather than silently truncated. Login tests verify the configured bcrypt implementation.
 
-**Pending integration:** the Users CRUD implementation is a later task. It must use this same shared password service when password creation or changes are implemented.
+**Users CRUD:** implemented in `core-api/app/routers/users.py`; create and password-update operations use the shared password service. The route and password handling are covered by `core-api/tests/test_users.py`.
 
 ### 5.8 Updated architecture diagram
 
@@ -144,7 +148,7 @@ This section documents the concrete technical decisions made once the supervisor
                            │                         │  (internal HTTP)
                            ▼                         ▼
                      PostgreSQL              inference-service (FastAPI)
-                    (DATA TIER, via              loads model.pkl once
+                    (DATA TIER, via              loads xgb-0001.joblib once
                      SQLAlchemy async)           /predict endpoint only
               users, roles, txns,
               fraud_predictions,
@@ -173,7 +177,7 @@ This section documents the concrete technical decisions made once the supervisor
 
 **Flow A — PaySim replay pool → supervised fraud scoring (core, near-real-time).** Replay worker (asyncio) → Redis Stream `transactions.paysim` → fraud-consumer worker (feature engineering, chronological, no leakage) → HTTP call to `inference-service` `/predict` → decision → write to `fraud_predictions` via `core-api`'s DB layer → WebSocket push to Fraud Analyst dashboard → review/override → `audit_logs`.
 
-**Flow B — NEPSE synthetic floorsheet fixture → statistical anomaly flagging.** NEPSE ingestion producer publishes events from `workers/fixtures/nepse_floorsheet_sample.json` → Redis Stream `transactions.nepse` → anomaly-consumer worker (rolling z-scores and rules, no shared schema with PaySim) → anomaly flag → separate market-activity workflow. This synthetic demonstration does not establish actual market manipulation.
+**Flow B — NEPSE synthetic floorsheet fixture → statistical anomaly flagging (on hold).** Code exists for fixture ingestion, anomaly processing, and the market-activity workflow, but the project owner has put NEPSE work on hold. Do not start it as part of the current demo or treat it as a completion requirement until it is resumed. This synthetic path does not establish actual market manipulation.
 
 **Flow C — Manual CSV upload → batch scoring (on-demand, NOT real-time).** Analyst/Admin uploads CSV via `core-api` → Pydantic-row validation, graceful error handling → batch feature engineering → HTTP call to `inference-service` `/predict` (same model as Flow A) → scored report, tagged `source: batch_upload` if logged.
 
@@ -185,7 +189,7 @@ This section documents the concrete technical decisions made once the supervisor
 | View/override fraud predictions | Yes | Yes | No |
 | Submit a transaction | Yes | No | Yes |
 | View own transactions only | No | No | Yes |
-| View NEPSE live anomaly panel | Yes | Yes | No |
+| View NEPSE market-activity panel (Flow B on hold) | Yes | Yes | No |
 | Generate reports / view model logs | Yes | Yes | No |
 | Upload transaction batch (CSV) | Yes | Yes | No |
 
@@ -362,7 +366,7 @@ Requires `pyarrow` (`pip install pyarrow`). This file lives alongside the traini
 | Dataset | Link | Role | Records | Labels |
 |---|---|---|---|---|
 | **PaySim** | https://www.kaggle.com/datasets/ealaxi/paysim1 | Supervised training + evaluation + replay pool (train/val/test/replay 4-way split) | 6,362,620 txns, 11 cols | Yes — 8,213 fraud (~0.13%), on `TRANSFER`/`CASH_OUT` only |
-| **NEPSE Floorsheet** | https://github.com/surajrimal07/NepseAPI-Unofficial · hosted: `https://nepseapi.surajrimal.dev` | Synthetic fixture ingestion and anomaly demonstration — never trains/tests the PaySim classifier | Synthetic fixture demonstration | None — no fraud/manipulation ground truth |
+| **NEPSE Floorsheet** | https://github.com/surajrimal07/NepseAPI-Unofficial · hosted: `https://nepseapi.surajrimal.dev` | NEPSE work is on hold; existing synthetic fixture code is separate from PaySim and is excluded from the current demo | Synthetic fixture only | None — no fraud/manipulation ground truth |
 
 ### 7.1 PaySim — four-way split
 
@@ -399,12 +403,13 @@ Rule baselines are fixed before the test split is read and are compared on the s
 
 ---
 
-## 9. Evaluation Plan
+## 9. Evaluation and Verification Status
 
-- **Fraud classifier (PaySim):** precision, recall, F1, PR-AUC, confusion matrix, per-class metrics; full model comparison table — computed solely on the PaySim test split.
-- **Near-real-time layer:** planned descriptive measurement of end-to-end latency (event received → decision written to DB); this is not a benchmark-grade throughput or latency guarantee.
-- **NEPSE anomaly layer:** qualitative case-study evaluation only — no ground truth exists.
-- **Batch upload pathway:** functional/usability testing only (reuses the same trained model as Flow A).
+- **Fraud classifier (PaySim):** baseline comparisons and frozen test-split results are recorded in `docs/results/baseline_metrics.md`. The separate held-out replay-pool evaluation of deployed `xgb-0001` is recorded in `docs/results/replay_evaluation_xgb-0001.md`; the pool is not a substitute for the test split and has a higher fraud base rate.
+- **Near-real-time layer:** a paced, single-consumer run was measured at 10 events/second. End-to-end decision-write latency was 11.3 ms median, 13.4 ms p95, and 655.8 ms maximum across 1,221 scored predictions. The run and its caveats are in `docs/flow_a_latency_run.md`; this is not a throughput or service-level guarantee.
+- **Automated software checks:** as of 16 Dec 2026, 475 tests passed across the root/worker, Core API, and inference-service suites. The Core API tests used a temporary disposable database, which was removed after the run. These checks do not replace browser accessibility checks or a second-machine clean-clone run.
+- **NEPSE anomaly layer:** on hold; no current demonstration or acceptance verification is claimed.
+- **Batch upload pathway:** functional API tests cover validation and scoring behavior. Browser and usability acceptance still belongs to the final UI quality pass.
 
 ## 10. Limitations
 

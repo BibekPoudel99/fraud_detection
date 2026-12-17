@@ -26,22 +26,23 @@ S1-03 Jinja2 layout (C) --> S1-08 login pages (C)  (mock until S1-07 merges)
 S1-06 EDA + split (Bibek) --> S1-09 feature function on real data (Bibek) --> S1-11 baseline models (Bibek)
 S1-10 (B) --> S1-12 Users CRUD (B)          S1-13 audit service (B) --> S1-17 internal predictions endpoint (B)
 S1-08 (C) --> S1-14 customer pages, S1-15 notes CRUD, S1-16 watchlist CRUD (C)
-S1-04 + S1-11 (Bibek) --> S1-18 inference-service (Bibek) --> Flow A cards S1-19 to S1-24 (Bibek, planned 15 Dec 2026)
+S1-04 + S1-11 (Bibek) --> S1-18 inference-service (Bibek) --> Flow A implementation (planned as S1-19 to S1-24; now implemented locally)
 ```
 
 Start in parallel on day one: S1-00, S1-01, S1-02, S1-03, S1-06.
 
-**Status update, 5 Dec 2026.**
-- **S1-02 and S1-05 were built by Bibek** as one foundation PR (merged 6 Dec 2026; 17 tests pass on Bibek's machine, first migration `d2cfbf62d434` generated and applied, seed script run) (`core-api/foundation`: app factory, settings, async DB, nine models, Alembic environment, `require_role`, pagination, test fixtures, `docs/ER_DIAGRAM.md`), because they blocked everything else. Member B's first card is S1-07. Not yet run on a second machine.
-- **S1-09** is run on the real data (all gates PASS twice, identical features hash) and the schema is **frozen at `1.0.0`** (reported done by Bibek, 6 Dec 2026); only the Redis-store check remains.
-- **S1-11** (widened 7 Dec 2026 to three models plus the 2 x 2 ablation): `notebooks/03_baseline_models.ipynb` was run on the real data by Bibek (smoke test, then the full profile on 9 Dec 2026: 12 models, test split read once). Results: `docs/results/baseline_metrics.md`. Closed out 11 Dec 2026 (Bibek reports the commit done): the freeze commit `96ed3a3` (9 Dec, 18:02 +0545) precedes the results; the reproducibility rerun was identical at 1e-6 (it reused the saved fits, so it does not test retraining); the interpretation and the `requirements.txt` pins were added. Model artifacts go to the repository root `models/` (Bibek's choice, 9 Dec 2026), not `data/models/`. Design decisions D-7 to D-14 below.
-- **S1-04** (12 Dec 2026): Dockerfile, compose changes, `.dockerignore` and `.env.example` were written (by Claude, applied by Bibek); the compose file passes `docker compose config`; Bibek then ran it: `postgres`, `redis`, `core-api` and `inference-service` report healthy on his machine. Open: a teammate repeats it on a second machine (tracked under S1-18).
-- **S1-01** (reported by Bibek): the 33 tests in `tests/` pass on his machine; the reviewer's own run is still open.
-- **S1-18** (inference-service): done on Bibek's machine (52 unit tests plus parity tests on the real artifacts; the container and the host give identical scores). Open: a teammate builds it. Decisions D-15 to D-19.
-- **Flow A plan (15 Dec 2026):** next work is the registration script, the Redis store and its parity test, the priming ETL, the replay producer, the fraud consumer, and the worker image with the end-to-end run (proposed cards S1-19 to S1-24, not yet written; see `docs/TASKS.md` section 2a). Decisions D-20 to D-23.
-- **Issues S1-03, 07, 08, 10, 12 to 17** are being created on GitHub from the briefs (6 Dec 2026); titles are the card ID plus the card name.
-- **Cards S1-12 to S1-17** are new. Their full text (goal, criteria, files, dependencies, how to test) is in `handover/MEMBER_B_BACKEND_BRIEF.md` and `handover/MEMBER_C_FRONTEND_BRIEF.md`; the summaries below are for the board.
-- **Decisions D-1 to D-6** are settled (see the end of this file); **D-7 to D-12** were added 7 Dec 2026, **D-13, D-14** on 9 Dec 2026, **D-15 to D-19** on 13 Dec 2026 (S1-18) and **D-20 to D-23** on 15 Dec 2026 (Flow A plan).
+**Current implementation snapshot, 16 Dec 2026.** The cards below remain ready-to-paste issue templates; their unchecked boxes are not a live board and have not been bulk-ticked.
+
+- **S1-01, S1-06, S1-09, S1-11:** shared schemas/features, EDA, real-data feature parity, and baseline model comparison are implemented. The schema remains frozen at `1.0.0`; baseline results are in `docs/results/baseline_metrics.md`.
+- **S1-02, S1-05, S1-07, S1-10, S1-12, S1-13, S1-17:** Core API foundation, auth/access control, user management, audit logging, and internal prediction persistence are implemented. The complete Core API suite passed 364 tests on a disposable PostgreSQL test database in this audit.
+- **S1-03, S1-08, S1-14, S1-15, S1-16:** the base UI, login/register, customer pages, investigation notes, and watchlist are present. Full keyboard/responsive/accessibility sign-off remains part of S2-C8.
+- **S1-04:** `docker compose config --quiet` and local health checks passed on 16 Dec 2026; the deployed database revision is `24b71bd6d6e3`. A second-machine build/run remains unverified.
+- **S1-18:** inference-service is implemented; 53 inference tests passed and its local health endpoint returned `{"status":"ok"}`. A teammate clean-clone check remains open.
+- **Flow A follow-on work:** Redis priming, PaySim replay and scoring, and model registration are implemented. The replay-pool evaluation and paced latency/memory measurements are recorded in `docs/results/replay_evaluation_xgb-0001.md` and `docs/flow_a_latency_run.md`. At audit time the PaySim consumer container was stopped; a fresh demo must follow the runbook's prime-then-start sequence.
+- **Flow B / NEPSE:** explicitly on hold; excluded from current completion checks.
+- **Automated test snapshot:** root/worker 58 passed, Core API 364 passed, inference-service 53 passed (475 total). The full UI quality pass, second-machine clean-clone, and final report/viva work remain open.
+
+The dated status notes in the individual historical cards describe their original implementation period. Refer to this snapshot and `docs/TASKS.md` for current status. Decisions D-1 to D-23 remain recorded below.
 
 ---
 
@@ -527,4 +528,4 @@ All values below are starting values fixed in the notebook's config cell **befor
 - The three CRUD entities work (S1-12, S1-15, S1-16), customers can submit and view their own transactions (S1-14), and the audit service exists (S1-13).
 - The baseline model exists with a metrics table (S1-11).
 
-**Your pinned reminder:** the NEPSE data-source decision is still open. It comes up when the Flow A workers run, which is after Sprint 1.
+**Scope note:** NEPSE/Flow B is on hold at the project owner's direction. Do not raise the data-source decision or start that work until explicitly resumed.

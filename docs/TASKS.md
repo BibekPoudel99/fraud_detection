@@ -2,9 +2,17 @@
 
 *Bibek leads. Tasks are handed out as GitHub Issues; nobody starts a piece of work that isn't an issue. No fixed calendar dates yet — work is ordered by dependency, and dates get attached when the sprint board is created.*
 
-*Last updated: 5 Dec 2026 — core-api skeleton and models built by Bibek as `core-api/foundation`; B and C work from the two handover briefs; cards S1-12 to S1-17 added; decisions D-1 to D-6 settled.*
+*Last updated: 16 Dec 2026 — implementation status reconciled against the current code, tests, Compose stack, and results documents.*
 
 Names below: **Bibek (Lead)**, **Member B**, **Member C** — replace B and C with real names once you decide who is stronger at what.
+
+## Current status (16 Dec 2026)
+
+- Sprint 1 backend, inference, and model work is implemented. The Core API suite passed 364 tests against a temporary disposable PostgreSQL database; the root/worker suite passed 58 and inference-service passed 53.
+- Sprint 2 backend APIs and the main UI pages are present. Automated tests passed; the manual UI-quality checklist and a second-machine clean-clone run remain open. See `docs/SPRINT2_ISSUES.md` for card-by-card status.
+- Flow A model evaluation and paced latency/Redis priming measurements are recorded in `docs/results/replay_evaluation_xgb-0001.md` and `docs/flow_a_latency_run.md`. At the latest audit the PaySim consumer was stopped; use the runbook to prime before starting it.
+- NEPSE/Flow B is on hold at the project owner's direction. Exclude it from the current demo and completion checklist until resumed.
+- Step 5 still requires teammate clean-clone verification, final end-to-end checking, report/viva preparation, and the commit-history review.
 
 ---
 
@@ -126,11 +134,11 @@ How to test:
 
 ## 5. Pinned open item — NEPSE data source
 
-**Status: undecided.** The hosted NEPSE API returned Cloudflare 522 on `/health`, `/Summary` and `/Floorsheet`, which means the origin server is down.
+**Status: on hold at the project owner's direction.** Do not spend time on the data-source decision or start Flow B until the owner resumes NEPSE work. The previous hosted-API failure and options below are retained as historical context.
 
 Options:
 1. Self-host `basic-bgnr/NepseUnofficialApi` (timebox 2–3 days; fall back if it fails)
 2. Replay historical floorsheets (e.g. `suyogdahal/nepse-data`) as a stand-in for a live feed
 3. Retry the hosted API
 
-**Decision checkpoint:** raise this when the PaySim replay producer and consumer (Flow A) are running, or before any Flow B work starts, whichever comes first. README Flow B still says "live" and must be reworded once the choice is made. Flow B does not block anything in Flow A, so it can wait until then.
+**Decision checkpoint:** defer until NEPSE work is explicitly resumed. Flow B does not block Flow A or the current completion checks.

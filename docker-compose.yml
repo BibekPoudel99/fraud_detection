@@ -73,9 +73,11 @@
       dockerfile: inference-service/Dockerfile
     environment:
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?Set INTERNAL_API_TOKEN in .env}
-      MODEL_ARTIFACT_PATH: /app/models/random_forest_v1.0.0.joblib
+      MODEL_ARTIFACT_PATH: /srv/models/xgb-0001.joblib
       REVIEW_THRESHOLD: ${REVIEW_THRESHOLD:?Set REVIEW_THRESHOLD in .env}
       HIGH_RISK_THRESHOLD: ${HIGH_RISK_THRESHOLD:?Set HIGH_RISK_THRESHOLD in .env}
+    volumes:
+      - ./models:/srv/models:ro
     expose:
       - "8001"
     healthcheck:

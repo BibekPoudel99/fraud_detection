@@ -1080,3 +1080,39 @@ async def test_csrf_rejects_foreign_origin_for_anonymous_auth_requests(auth_clie
         },
     )
     assert allowed_registration.status_code == 201
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", "/api/transactions"),
+        ("POST", "/api/batch-uploads"),
+        ("POST", "/api/reviews/1/decision"),
+        ("POST", "/api/reviews/1/notes"),
+        ("POST", "/api/notes"),
+        ("PATCH", "/api/notes/1"),
+        ("DELETE", "/api/notes/1"),
+        ("POST", "/api/watchlist"),
+        ("PATCH", "/api/watchlist/1"),
+        ("DELETE", "/api/watchlist/1"),
+        ("POST", "/admin/users"),
+        ("PATCH", "/admin/users/1"),
+        ("DELETE", "/admin/users/1"),
+    ],
+)
+async def test_csrf_rejects_foreign_origin_for_state_changing_routes(
+    auth_client,
+    method,
+    path,
+):
+    client, _ = auth_client
+    response = await client.request(
+        method,
+        path,
+        headers={"Origin": "https://attacker.example"},
+        json={},
+    )
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": "Cross-origin request rejected"}

@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}CSV upload · Fraud Monitor{% endblock %}
+{% block content %}
+<section data-page="upload">
+  <h1 class="page-title">Batch CSV upload</h1>
+  {% include "partials/disclaimer.html" %}
+  <section class="panel">
+    <p>Batch upload is not part of the real-time processing claim.</p>
+    <p><a href="/static/sample_batch.csv" download>Download the 5-row sample CSV</a></p>
+    <form id="batchUploadForm">
+      <label class="field">CSV file (up to 20 MB)
+        <input id="batchFile" name="file" type="file" accept=".csv,text/csv" required>
+      </label>
+      <button type="submit">Upload and score</button>
+    </form>
+    <p id="uploadState" role="status" aria-live="polite"></p>
+    <dl id="uploadSummary"></dl>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Row</th><th>Reason</th></tr></thead><tbody id="rejectedRows"></tbody>
+    </table></div>
+  </section>
+</section>
+{% endblock %}

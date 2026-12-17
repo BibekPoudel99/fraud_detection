@@ -1,102 +1,22 @@
-
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>FraudGuard AI | Register</title>
-
-    <link rel="stylesheet" href="auth.css">
-    <link rel="stylesheet"
-          href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
-</head>
-<body>
-
-<div class="auth-page">
-
-    <div class="auth-card">
-
-        <div class="brand">
-            <i class="fa-solid fa-shield-halved"></i>
-            <span>FraudGuard <b>AI</b></span>
-        </div>
-
-        <div class="auth-heading">
-            <h1>Create Account</h1>
-            <p>Register to access FraudGuard AI.</p>
-        </div>
-
-        <form id="registerForm"
-              data-auth-form="register"
-              data-auth-base="/_mock/auth"
-              novalidate>
-
-            <div class="form-group">
-                <label for="name">Full Name</label>
-                <input type="text"
-                       id="name"
-                       name="name"
-                       placeholder="Enter your full name"
-                       autocomplete="name"
-                       required>
-                <small class="field-error" id="nameError"
-                       aria-live="polite"></small>
-            </div>
-
-            <div class="form-group">
-                <label for="email">Email Address</label>
-                <input type="email"
-                       id="email"
-                       name="email"
-                       placeholder="Enter your email"
-                       autocomplete="username"
-                       required>
-                <small class="field-error" id="emailError"
-                       aria-live="polite"></small>
-            </div>
-
-            <div class="form-group">
-                <label for="password">Password</label>
-                <div class="password-box">
-                    <input type="password"
-                           id="password"
-                           name="password"
-                           placeholder="Create a password"
-                           autocomplete="new-password"
-                           required>
-                    <button type="button"
-                            class="toggle-password"
-                            aria-label="Show password"
-                            aria-pressed="false">
-                        <i class="fa-solid fa-eye"></i>
-                    </button>
-                </div>
-                <small class="field-error" id="passwordError"
-                       aria-live="polite"></small>
-                <small class="hint">Password must contain 8–72 characters.</small>
-            </div>
-
-            <div class="form-message" id="formMessage"
-                 aria-live="polite" role="status"></div>
-
-            <button type="submit" class="auth-button">
-                Create Account <i class="fa-solid fa-arrow-right"></i>
-            </button>
-
-        </form>
-
-        <p class="auth-switch">
-            Already have an account?
-            <a href="login.html">Sign In</a>
-        </p>
-
-        <div class="auth-footer">
-            FraudGuard AI © 2026
-        </div>
-
-    </div>
-</div>
-
-<script src="auth.js" defer></script>
-</body>
-</html>
+{% extends "base.html" %}
+{% block title %}Create account · Fraud Monitor{% endblock %}
+{% block content %}
+<section class="panel" style="max-width: 32rem; margin: 3rem auto;">
+  <h1 class="page-title">Create customer account</h1>
+  <p class="muted">Self-registration creates a customer account only.</p>
+  <form id="registerForm" data-auth-form="register" class="form-grid" novalidate>
+    <label class="field" for="registerEmail">Email
+      <input id="registerEmail" name="email" type="email" autocomplete="username" required>
+      <span class="muted" id="registerEmailError" aria-live="polite"></span>
+    </label>
+    <label class="field" for="registerPassword">Password
+      <input id="registerPassword" name="password" type="password"
+             autocomplete="new-password" minlength="8" required>
+      <span class="muted" id="registerPasswordError" aria-live="polite"></span>
+    </label>
+    <p id="formMessage" role="status" aria-live="polite"></p>
+    <button type="submit">Create account</button>
+  </form>
+  <p>Already registered? <a href="/login">Sign in</a>.</p>
+</section>
+{% endblock %}

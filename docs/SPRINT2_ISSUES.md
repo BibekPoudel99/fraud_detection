@@ -1,10 +1,25 @@
-# SPRINT2_ISSUES.md — remaining cards for B (backend) and C (frontend)
+# SPRINT2_ISSUES.md — Sprint 2 acceptance cards and remaining validation
 
 Same format as SPRINT1_ISSUES.md. Paste from the `###` title to the next `---`.
 Replace `S2-xx` in "Depends on" with real `#numbers` after creating the issues.
 All new routes must be added to the table-driven access test (S1-10): a route missing from that table fails the build.
 Roles follow README 5.10. Schema changes go in their own small PR with an Alembic migration (CONTRIBUTING).
 Every screen that shows a prediction includes `partials/disclaimer.html` (README 5.17).
+
+## Current implementation snapshot (16 Dec 2026)
+
+The cards below are retained as acceptance-criteria templates; unchecked boxes do not mean the features are absent. Automated Core API tests passed 364/364 against a disposable PostgreSQL database, and the relevant UI/page code is present. Items that still require separate evidence are identified here:
+
+| Cards | Current status |
+|---|---|
+| S2-B1 to B7, B9, B10 | Implemented; covered across the Core API, access-control, WebSocket, and append-only tests. The security checklist is in `docs/SECURITY_CHECKLIST.md`. |
+| S2-C1 to C6 | Pages are implemented. The dashboard's exact `?mock=1` mode uses a browser-only development feed; do not treat it as model output or persisted data. |
+| S2-B8, S2-C7 | NEPSE routes/pages and worker code exist, but the project owner has put Flow B on hold. Do not start or claim completion of NEPSE work now. |
+| S2-C8 | Not signed off: complete the 360 px/1280 px, keyboard/accessibility, all-pages disclaimer, console-error, and screenshot checklist. |
+| S2-T1 | Pending: teammate clean-clone and all-flow run. NEPSE is excluded while on hold. |
+| S2-T2 | Pending: final report sections, per-member viva notes, and commit-history check. |
+
+This snapshot distinguishes implementation and automated coverage from manual acceptance and team evidence; it does not mark the latter complete.
 
 ## Interface contract (agree in the first PR comment, then keep stable)
 
@@ -383,7 +398,7 @@ Every screen that shows a prediction includes `partials/disclaimer.html` (README
 
 **Files likely touched:** `templates/market_activity.html`, `static/js/market_activity.js`.
 
-**Depends on:** S2-B8. (Wording changes after the NEPSE decision, which Bibek raises when Flow A runs.)
+**Depends on:** S2-B8. This card is on hold with Flow B; do not start it until NEPSE work is explicitly resumed.
 
 **How to test:** run the NEPSE producer and check the rows and the banner at 360 px.
 

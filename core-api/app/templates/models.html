@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Models and ETL · Fraud Monitor{% endblock %}
+{% block content %}
+<section data-page="models">
+  <h1 class="page-title">Model registry and ETL runs</h1>
+  {% include "partials/disclaimer.html" %}
+  <p class="muted">Synthetic-data evaluation is not a Nepal result. Test metrics are for reporting, not model selection.</p>
+  <section class="panel">
+    <h2>Registered models</h2><p id="modelsState" role="status" aria-live="polite">Loading…</p>
+    <div class="table-wrap"><table><thead><tr><th>Version</th><th>Algorithm</th><th>Feature schema</th><th>Review threshold</th><th>High-risk threshold</th><th>Created</th></tr></thead><tbody id="modelRows"></tbody></table></div>
+    <h3>Selected model details</h3>
+    <p id="modelDetail" class="muted">Select a version to inspect it.</p>
+    <div class="table-wrap"><table><caption>Model metadata</caption><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody id="modelMetadata"></tbody></table></div>
+    <div class="table-wrap"><table><caption>Validation and test metrics (test metrics are for reporting, not model selection)</caption><thead><tr><th>Metric</th><th>Validation</th><th>Test</th></tr></thead><tbody id="modelMetrics"></tbody></table></div>
+    <div class="table-wrap"><table><caption>Predictions by risk tier</caption><thead><tr><th>Tier</th><th>Count</th></tr></thead><tbody id="modelCounts"></tbody></table></div>
+  </section>
+  <section class="panel">
+    <h2>ETL runs</h2><p id="etlState" role="status" aria-live="polite">Loading…</p>
+    <div class="table-wrap"><table><thead><tr><th>Kind</th><th>Status</th><th>Started</th><th>Finished</th><th>Details</th></tr></thead><tbody id="etlRows"></tbody></table></div>
+  </section>
+</section>
+{% endblock %}

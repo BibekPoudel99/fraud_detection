@@ -38,7 +38,7 @@ Rows repeated from an earlier smoke run were answered as idempotent duplicates a
   not measured, so no throughput figure is claimed.
 - The maximum is about 49 times the p95. Its cause was not investigated, and the number of rows above
   100 ms was not queried.
-- Browser delivery (WebSocket push) is not built yet and is not included.
+- Browser delivery through the WebSocket path is implemented, but is not included in these latency measurements.
 - One run, one machine. No service-level or production claim follows.
 
 Claim wording for the report: "On the development machine, at 10 events per second with a single consumer,

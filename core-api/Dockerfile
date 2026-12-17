@@ -16,8 +16,9 @@ WORKDIR /srv/core-api
 # Dependencies first: this layer is rebuilt only when the requirements file changes.
 # CHECK THE FILE NAME against `Get-ChildItem core-api\requirements*` and fix it here if it differs.
 COPY core-api/requirements-core-api.txt /tmp/requirements.txt
-RUN pip install --timeout 300 --retries 10 -r /tmp/requirements.txt
-# Code. D-3: the repo root (/srv) is on PYTHONPATH, so `import shared...` and `import app...` both work.
+RUN pip install --index-url https://pypi.org/simple --timeout 300 --retries 10 -r /tmp/requirements.txt
+# Code.
+# D-3: the repo root (/srv) is on PYTHONPATH, so `import shared...` and `import app...` both work.
 COPY shared /srv/shared
 COPY core-api /srv/core-api
 RUN chown -R app:app /srv

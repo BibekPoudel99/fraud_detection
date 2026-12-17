@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Reports · Fraud Monitor{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/print.css">{% endblock %}
+{% block content %}
+<section data-page="reports">
+  <h1 class="page-title">Prediction and latency report</h1>
+  {% include "partials/disclaimer.html" %}
+  <p class="muted">Reported flagged share describes model risk assessments on synthetic PaySim data; it is not a real-world fraud rate.</p>
+  <form id="reportFilters" class="panel toolbar">
+    <label class="field">From <input name="date_from" type="datetime-local"></label>
+    <label class="field">To <input name="date_to" type="datetime-local"></label>
+    <button type="submit">Refresh report</button>
+    <button id="printReport" class="secondary" type="button">Print</button>
+    <a id="csvDownload" class="button" href="/api/exports/predictions.csv">Download CSV</a>
+    <a id="xlsxDownload" class="button" href="/api/exports/predictions.xlsx">Download Excel</a>
+  </form>
+  <p id="reportState" role="status" aria-live="polite">Loading report…</p>
+  <section class="panel"><h2>Model risk summary</h2><div id="reportMetrics" class="grid"></div></section>
+  <section class="charts">
+    <article class="panel"><h2>Prediction tiers</h2><div id="tierChart" aria-hidden="true"></div><div class="table-wrap"><table><caption>Prediction tier counts</caption><thead><tr><th>Tier</th><th>Count</th></tr></thead><tbody id="tierTable"></tbody></table></div></article>
+    <article class="panel"><h2>Hourly trend</h2><p class="muted">Chart shows the latest 48 hourly buckets; the table contains the selected range.</p><div id="trendChart" aria-hidden="true"></div><div class="table-wrap"><table><caption>Prediction counts by hour</caption><thead><tr><th>Hour</th><th>Total</th><th>Approve</th><th>Review</th><th>High risk</th></tr></thead><tbody id="trendTable"></tbody></table></div></article>
+    <article class="panel"><h2>Sources and review status</h2><div class="table-wrap"><table><caption>Counts by source</caption><thead><tr><th>Source</th><th>Count</th></tr></thead><tbody id="sourceTable"></tbody></table><table><caption>Counts by review status</caption><thead><tr><th>Status</th><th>Count</th></tr></thead><tbody id="reviewStatusTable"></tbody></table></div></article>
+  </section>
+  <section class="panel"><h2>Replay latency</h2><dl id="latencySummary"></dl><p id="latencyNote" class="muted"></p></section>
+  <section class="panel"><h2>Latest model snapshot</h2><dl id="modelSnapshot"></dl></section>
+</section>
+{% endblock %}

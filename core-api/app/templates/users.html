@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}User management · Fraud Monitor{% endblock %}
+{% block content %}
+<section data-page="users">
+  <h1 class="page-title">User management</h1>
+  <section class="panel">
+    <h2>Create a user</h2>
+    <form id="userCreateForm" class="form-grid">
+      <label class="field">Email <input name="email" type="email" maxlength="254" required></label>
+      <label class="field">Temporary password <input name="password" type="password" minlength="8" maxlength="72" required></label>
+      <label class="field">Role <select name="role"><option value="customer">Customer</option><option value="fraud_analyst">Fraud Analyst</option><option value="admin">Admin</option></select></label>
+      <button type="submit">Create user</button>
+    </form>
+  </section>
+  <section class="panel">
+    <h2>Accounts</h2>
+    <form id="userFilters" class="toolbar">
+      <label class="field">Search email <input name="q" type="search" maxlength="254"></label>
+      <label class="field">Role <select name="role"><option value="">All roles</option><option value="customer">Customer</option><option value="fraud_analyst">Fraud Analyst</option><option value="admin">Admin</option></select></label>
+      <label class="field">Status <select name="status"><option value="">All statuses</option><option>active</option><option>inactive</option><option>deleted</option></select></label>
+      <button type="submit">Search</button>
+    </form>
+    <p id="usersState" role="status" aria-live="polite">Loading users…</p>
+    <div class="table-wrap"><table><thead><tr><th>Email</th><th>Role</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead><tbody id="userRows"></tbody></table></div>
+    <div class="pagination"><span id="userPageInfo"></span><div class="inline-actions"><button id="userPrevious" class="secondary" type="button">Previous</button><button id="userNext" type="button">Next</button></div></div>
+  </section>
+  <dialog id="userEditDialog">
+    <form id="userEditForm" method="dialog" class="panel">
+      <h2>Edit account</h2>
+      <label class="field">Role <select name="role"><option value="customer">Customer</option><option value="fraud_analyst">Fraud Analyst</option><option value="admin">Admin</option></select></label>
+      <label class="field">Active <select name="is_active"><option value="true">Active</option><option value="false">Inactive</option></select></label>
+      <label class="field">Reset password (optional) <input name="password" type="password" minlength="8" maxlength="72" autocomplete="new-password"></label>
+      <div class="inline-actions"><button type="submit">Save changes</button><button id="cancelUserEdit" class="secondary" type="button">Cancel</button></div>
+    </form>
+  </dialog>
+</section>
+{% endblock %}

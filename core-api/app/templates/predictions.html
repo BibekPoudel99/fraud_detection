@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Prediction log · Fraud Monitor{% endblock %}
+{% block content %}
+<section data-page="predictions">
+  <h1 class="page-title">Prediction log</h1>
+  {% include "partials/disclaimer.html" %}
+  <form id="predictionFilters" class="panel form-grid">
+    <label class="field">From <input name="date_from" type="datetime-local"></label>
+    <label class="field">To <input name="date_to" type="datetime-local"></label>
+    <label class="field">Risk tier
+      <select name="risk_tier"><option value="">All tiers</option><option>APPROVE</option><option>REVIEW</option><option>HIGH_RISK</option></select>
+    </label>
+    <label class="field">Transaction ID prefix <input name="transaction_id" maxlength="64"></label>
+    <label class="field">Account <input name="account" maxlength="64"></label>
+    <label class="field">Source
+      <select name="source"><option value="">All sources</option><option>replay</option><option>batch_upload</option><option>customer_submit</option></select>
+    </label>
+    <label class="field">Review status
+      <select name="review_status"><option value="">All statuses</option><option>PENDING</option><option>CONFIRMED_FRAUD</option><option>FALSE_POSITIVE</option></select>
+    </label>
+    <button type="submit">Apply filters</button>
+  </form>
+  <section class="panel">
+    <p id="predictionState" role="status" aria-live="polite">Loading predictions…</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Transaction</th><th>Type</th><th>Amount</th><th>Tier</th><th>Model score</th><th>Source</th><th>Review status</th><th>Decision time</th></tr></thead>
+      <tbody id="predictionRows"></tbody>
+    </table></div>
+    <div class="pagination"><span id="predictionPageInfo"></span><div class="inline-actions">
+      <button id="predictionFirst" class="secondary" type="button">First</button>
+      <button id="predictionPrevious" class="secondary" type="button">Previous</button>
+      <button id="predictionNext" type="button">Next</button>
+      <button id="predictionLast" class="secondary" type="button">Last</button>
+      <label>Rows <select id="predictionPageSize"><option>20</option><option>50</option><option>100</option></select></label>
+    </div></div>
+  </section>
+</section>
+{% endblock %}

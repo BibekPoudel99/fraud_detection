@@ -240,7 +240,6 @@ async def get_review_detail(
             "risk_tier": prediction.risk_tier,
             "threshold_review": prediction.threshold_review,
             "threshold_high_risk": prediction.threshold_high_risk,
-            "features": prediction.features,
             "inference_ms": prediction.inference_ms,
             "event_ingested_at": prediction.event_ingested_at,
             "decision_written_at": prediction.decision_written_at,

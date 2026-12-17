@@ -1,9 +1,9 @@
 # FEATURE_SPEC.md — features, shared function, and state handling
 
-**Status:** Frozen feature schema `1.0.0`. S1-09 real-data parity verification completed in two runs with an identical features hash. Historical EDA and schema decisions are retained below. **Owner:** Bibek.
+**Status:** Frozen feature schema `1.0.0`. S1-09 real-data parity verification completed in two runs with an identical features hash. The Redis-backed priming and Flow A measurements are now recorded in `docs/flow_a_latency_run.md`; the deployed `xgb-0001` replay evaluation is recorded in `docs/results/replay_evaluation_xgb-0001.md`. Historical EDA and schema decisions are retained below. **Owner:** Bibek.
 **Feeds:** `docs/API_CONTRACT.md` (feature names and `feature_schema_version`), the EDA/split notebook, the model-training notebook, the Flow A fraud consumer, and Flow C batch scoring.
 
-**Read this first.** The gates in section 7 were pre-registered (keep/drop rule fixed before the numbers were seen) and have now been run on the real data (results in section 9). **Gate G2 failed**, so the four origin-side "transfer-then-cash-out" features were dropped and the schema went from 0.1.0 (16 features) to 0.2.0 (12 features). Everything else survived. The real-data parity run (S1-09, section 6.2) has since passed: on the real replay pool the primed stream features equal the batch features exactly. The baseline model comparison (S1-11, 9 Dec 2026) is summarised in sections 3, 6.1 and 10; the full tables are in `docs/results/baseline_metrics.md`.
+**Read this first.** The gates in section 7 were pre-registered (keep/drop rule fixed before the numbers were seen) and have now been run on the real data (results in section 9). **Gate G2 failed**, so the four origin-side "transfer-then-cash-out" features were dropped and the schema went from 0.1.0 (16 features) to 0.2.0 (12 features). Everything else survived. The real-data parity run (S1-09, section 6.2) has since passed: on the real replay pool the primed stream features equal the batch features exactly. The baseline model comparison (S1-11, 9 Dec 2026) is summarised in sections 3, 6.1 and 10; the full tables are in `docs/results/baseline_metrics.md`. The separate replay-pool evaluation is recorded in `docs/results/replay_evaluation_xgb-0001.md`.
 
 ---
 
@@ -251,7 +251,7 @@ The full pass took 56.9 s, 79.7 s and 99.6 s in the three runs on one machine. (
 - **Speed:** the same computation took 57 s, 80 s and 100 s in three runs on the same machine, so quote a range (about 64,000 to 112,000 rows per second, roughly 1 to 1.7 minutes for the full pass), not a single figure.
 - **Memory:** the full pass peaked at about 3.05 to 3.07 GB of process memory, of which about 1.3 GB was already there (the loaded nine-column frame); the pass itself needed about 1.7 GB. What that 1.7 GB is made of was not profiled. The lifetime peak the operating system reported (3,113, 3,116 and 3,099 MB in the three runs) agrees with the sampled peak.
 - **The 1M memory figure is not usable.** The first two runs show 0 MB of extra memory for the first 1M rows (the freeze re-run shows 24 MB). The process already held freed memory from loading the data and reused it, so the figure does not measure the pass. Use the full-pass figures for capacity; use the 1M run only for speed.
-- **Live memory is a different quantity.** In the Flow A worker the state lives in Redis, not in process memory. The store held 237,006 accounts after the full pass; the Redis memory for that was not measured and must be measured when the worker exists. Do not quote the process figure for it.
+- **Live memory is a different quantity.** In the Flow A worker the state lives in Redis, not in process memory. The 16 Dec 2026 Redis priming run measured a 10,359,664-byte (10.36 MB) increase for 50,325 recipient-state keys; processed-marker keys were not included. See `docs/flow_a_latency_run.md`. Do not quote the batch process figure for Redis memory.
 - **What the cold-start control shows.** Pre-boundary history matters mostly through the lifetime flag (`dest_has_prior_inbound_transfer`, 55,474 rows). The 24-step window reaches across the boundary for only 24 rows, because it can only touch rows within about 24 steps of the boundary. So the window logic *across the boundary* was exercised on real data by only 24 rows, and its 23-versus-24-step behaviour rests mainly on unit test 2. The control says nothing about how often the count feature is non-zero overall; that distribution has not been looked at yet (section 10, open items).
 
 **Why this design (viva-ready).**
@@ -265,7 +265,7 @@ The full pass took 56.9 s, 79.7 s and 99.6 s in the three runs on one machine. (
 | No labels in the notebook | Nothing decided here can be informed by labels. | Loading `isFraud` "for later". |
 | Two identical runs, compared by hash | Shows the result does not depend on a session or on run order. | A single run. |
 
-**What this does not show.** It does not show that the features are *useful* (that is the model comparison, S1-11 onward). It does not test Redis itself, concurrent consumers (a single consumer is required, section 5), or Flow C (which starts from empty state by design, D7).
+**What this does not show.** It does not show that the features are *useful* (that is the model comparison, S1-11 onward). It does not test concurrent consumers (a single consumer is required, section 5) or Flow C (which starts from empty state by design, D7). The later Redis-backed priming and paced-flow measurements are documented separately in `docs/flow_a_latency_run.md`.
 
 ## 7. EDA gates (decision rules fixed in advance)
 
@@ -376,9 +376,10 @@ Any future change to `FEATURE_NAMES`, a feature formula, `window_steps`, or `rat
 10. **Ablation result.** With the two stateful features removed, test PR-AUC is unchanged within the bootstrap intervals for all three models (all12 minus no_stateful: Logistic Regression -0.0001, Random Forest -0.0000, XGBoost -0.0000). Every cell is at or near the PR-AUC ceiling, so this is no evidence of benefit, not evidence of no benefit. The schema stays at `1.0.0`.
 11. **`PROJECT_CONTEXT.md` wording** on why the replay pool is separate from Test is reconciled (checked by reading the file on 9 Dec 2026: it now says both pipelines use the same shared function and that primed replay features equal the batch features exactly).
 
-**Still open:**
-- Repeat the parity test against the real Redis-backed store once it exists, and measure the Redis memory for the account state. A failure there is a store bug, not a schema change.
-- **Question for Bibek, not reopened here:** do the two stateful features stay in schema 1.0.0, given item 10? Removing them would be a MAJOR bump (2.0.0) with changes to the contract, the artifacts and the notebooks, and would remove the recipient-state requirement of Flow A (and with it the reason customer-submitted transactions cannot be scored, D-1). Against removing them: the evidence is at the PR-AUC ceiling on synthetic data, the replay pool (base rate 0.02066) has not been evaluated, and the stateful design is part of what the platform demonstrates. Nothing changes unless Bibek reopens it.
+**Current status (16 Dec 2026):**
+- The Redis-backed `RedisStore`, replay-priming script, and real Redis memory measurement are implemented. The paced Flow A run and its operational caveats are recorded in `docs/flow_a_latency_run.md`; the replay-pool model evaluation is in `docs/results/replay_evaluation_xgb-0001.md`.
+- The current deployed contract remains feature schema `1.0.0` with `xgb-0001`. No feature/schema change is proposed. The replay evaluation is separate from the test split and does not establish performance on real Nepalese transactions.
+- NEPSE/Flow B work is on hold at the project owner's direction; it is not part of this feature-schema status or current completion verification.
 
 ## Sources
 

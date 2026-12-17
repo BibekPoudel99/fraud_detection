@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Review queue · Fraud Monitor{% endblock %}
+{% block content %}
+<section data-page="review-queue">
+  <h1 class="page-title">Analyst review queue</h1>
+  {% include "partials/disclaimer.html" %}
+  <form id="reviewFilters" class="panel form-grid">
+    <label class="field">Status
+      <select name="review_status"><option value="PENDING">Pending</option><option value="CONFIRMED_FRAUD">Confirmed</option><option value="FALSE_POSITIVE">False positive</option></select>
+    </label>
+    <label class="field">Tier
+      <select name="risk_tier"><option value="">All flagged tiers</option><option>REVIEW</option><option>HIGH_RISK</option></select>
+    </label>
+    <label class="field">From <input name="date_from" type="datetime-local"></label>
+    <label class="field">To <input name="date_to" type="datetime-local"></label>
+    <button type="submit">Filter queue</button>
+  </form>
+  <section class="panel">
+    <p id="reviewQueueState" role="status" aria-live="polite">Loading queue…</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Transaction</th><th>Amount</th><th>Tier</th><th>Model score</th><th>Review status</th><th>Decision time</th><th></th></tr></thead>
+      <tbody id="reviewQueueRows"></tbody>
+    </table></div>
+    <div class="pagination"><span id="reviewQueuePageInfo"></span><div class="inline-actions">
+      <button id="reviewPrevious" class="secondary" type="button">Previous</button>
+      <button id="reviewNext" type="button">Next</button>
+    </div></div>
+  </section>
+</section>
+{% endblock %}

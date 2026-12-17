@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Review detail · Fraud Monitor{% endblock %}
+{% block content %}
+<section data-page="review-detail" data-prediction-id="{{ prediction_id }}">
+  <p><a href="/analyst/review">← Review queue</a></p>
+  <h1 class="page-title">Prediction review</h1>
+  {% include "partials/disclaimer.html" %}
+  <p class="muted">A model assessment is not proof of fraud. Decisions require human review.</p>
+  <section class="panel">
+    <h2>Transaction and model assessment</h2>
+    <dl id="reviewDetails"><dt>Loading…</dt></dl>
+    <div class="inline-actions" aria-label="Record review outcome">
+      <button type="button" data-review-decision="CONFIRMED_FRAUD">Confirm fraud</button>
+      <button type="button" class="secondary" data-review-decision="FALSE_POSITIVE">Mark false positive</button>
+    </div>
+    <div id="decisionConfirm" hidden>
+      <p id="decisionPrompt" role="status"></p>
+      <button id="confirmDecision" type="button">Confirm decision</button>
+      <button id="cancelDecision" class="secondary" type="button">Cancel</button>
+    </div>
+  </section>
+  <section class="panel">
+    <h2>Decision history</h2>
+    <ol id="reviewHistory"><li>Loading…</li></ol>
+  </section>
+  <section class="panel">
+    <h2>Investigation notes</h2>
+    <form id="reviewNoteForm" class="form-grid">
+      <label class="field">New note <textarea name="body" maxlength="5000" required></textarea></label>
+      <button type="submit">Add note</button>
+    </form>
+    <ul id="reviewNotes"></ul>
+  </section>
+  <p><a id="watchlistQuickAdd" href="/watchlist">Add transaction account to watchlist</a></p>
+</section>
+{% endblock %}
