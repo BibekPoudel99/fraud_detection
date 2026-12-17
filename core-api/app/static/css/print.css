@@ -1,0 +1,36 @@
+@media print {
+  .site-header,
+  .site-footer,
+  .nav-toggle,
+  button,
+  .toolbar {
+    display: none !important;
+  }
+
+  body {
+    background: #fff;
+  }
+
+  .page-shell {
+    width: 100%;
+    padding: 0;
+  }
+
+  .disclaimer {
+    break-inside: avoid;
+  }
+
+  .panel,
+  .card {
+    box-shadow: none;
+    break-inside: avoid;
+  }
+
+  .table-wrap {
+    overflow: visible;
+  }
+
+  table {
+    font-size: 9pt;
+  }
+}

@@ -114,7 +114,7 @@ erDiagram
 | `(transaction_id, model_version)` unique | Retries and redeliveries insert the same row twice; the second must be a no-op (API_CONTRACT section 8). | Application-level "check then insert" (a race). |
 | `features` JSONB stored with each prediction | Any prediction can be explained later from the exact vector that was scored. | Recomputing features at review time (state has moved on). |
 | Two timestamps on `fraud_predictions` | `decision_written_at - event_ingested_at` is the measured latency behind the "near-real-time" claim. | A single `created_at`. |
-| Append-only tables have no update/delete code; DB triggers are an optional hardening step | The auditability claim holds in code today, and at the database once `alembic/append_only_triggers.sql` is applied. TRUNCATE and superusers are not covered. | Relying on convention only. |
+| Append-only rows are protected by database triggers from migration `c730f6b2e8a1` | The auditability claim is enforced for UPDATE and DELETE on predictions, model versions, ETL runs and audit logs (audit status alone may change). TRUNCATE and superusers are not covered. | Relying on convention only. |
 | `users.email` has a lower-case CHECK | Login lookup and the unique constraint cannot disagree about case. | Case-insensitive collation or a functional index (more moving parts). |
 | Soft delete via `deleted_at`; hard delete only when no row references the user | Foreign keys from `transactions`, notes, watchlist and `audit_logs` would otherwise break or erase the trail (README 5.13). | Blanket hard delete. |
 

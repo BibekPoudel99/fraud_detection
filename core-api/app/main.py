@@ -19,6 +19,7 @@ from app.internal_auth_middleware import InternalPredictionAuthMiddleware
 from app.routers import all_routers
 from app.session import RedisSessionMiddleware
 from app.templating import STATIC_DIR
+from app.ws import router as websocket_router
 
 
 @asynccontextmanager
@@ -77,5 +78,6 @@ def create_app() -> FastAPI:
 
     for router in all_routers():
         app.include_router(router)
+    app.include_router(websocket_router)
 
     return app

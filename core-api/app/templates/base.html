@@ -1,12 +1,52 @@
 <!doctype html>
-{# PLACEHOLDER from the foundation PR. Member C replaces this file in S1-03. #}
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
   <title>{% block title %}Fraud Monitor{% endblock %}</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+  {% block head %}{% endblock %}
 </head>
-<body>
-  {% block content %}{% endblock %}
+<body data-role="{{ current_user.role if current_user else 'anonymous' }}">
+  <header class="site-header">
+    <a class="brand" href="/">Fraud Monitor</a>
+    <button class="nav-toggle" type="button" aria-controls="siteNav"
+            aria-expanded="false" aria-label="Toggle navigation">Menu</button>
+    <nav id="siteNav" aria-label="Main navigation">
+      {% if current_user %}
+        {% if current_user.role in ['admin', 'fraud_analyst'] %}
+          <a href="/dashboard">Dashboard</a>
+          <a href="/analyst/predictions">Prediction log</a>
+          <a href="/analyst/review">Review queue</a>
+          <a href="/upload">CSV upload</a>
+          <a href="/notes">Notes</a>
+          <a href="/watchlist">Watchlist</a>
+          <a href="/models">Models & ETL</a>
+        {% endif %}
+        {% if current_user.role == 'admin' %}
+          <a href="/reports">Reports</a>
+          <a href="/admin/user-management">Users</a>
+        {% endif %}
+        {% if current_user.role == 'customer' %}
+          <a href="/customer">My transactions</a>
+        {% endif %}
+        <span class="identity">{{ current_user.email }} · {{ current_user.role }}</span>
+        <form action="/auth/logout" method="post">
+          <button class="link-button" type="submit">Sign out</button>
+        </form>
+      {% else %}
+        <a href="/login">Sign in</a>
+        <a href="/register">Create account</a>
+      {% endif %}
+    </nav>
+  </header>
+  <main class="page-shell">
+    <div id="pageMessage" class="message" role="status" aria-live="polite"></div>
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="site-footer">Fraud Monitor · Decision support only</footer>
+  <script src="/static/js/app.js" defer></script>
+  {% block scripts %}{% endblock %}
 </body>
 </html>

@@ -126,6 +126,7 @@ async def test_admin_can_view_review_detail(make_client, db_session):
 
     assert response.status_code == 200
     assert response.json()["transaction"]["transaction_id"] == transaction.transaction_id
+    assert "features" not in response.json()["prediction"]
 
 
 @pytest.mark.anyio

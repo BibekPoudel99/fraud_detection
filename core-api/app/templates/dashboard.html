@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Live dashboard · Fraud Monitor{% endblock %}
+{% block content %}
+<section data-page="dashboard">
+  <h1 class="page-title">Live prediction dashboard</h1>
+  <p class="muted">New PaySim decisions are pushed to this page when persisted.</p>
+  {% include "partials/disclaimer.html" %}
+  <p id="socketStatus" role="status" aria-live="polite">Connecting to live feed…</p>
+  <div id="dashboardMetrics" class="grid" aria-live="polite"></div>
+  <section class="panel">
+    <h2>Latest predictions</h2>
+    <p id="dashboardState" class="muted" aria-live="polite">Loading summary…</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Transaction</th><th>Source</th><th>Tier</th><th>Model score</th><th>Model</th><th>Written</th><th>Action</th></tr></thead>
+        <tbody id="livePredictions"><tr><td class="empty" colspan="7">No live predictions yet.</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+</section>
+{% endblock %}

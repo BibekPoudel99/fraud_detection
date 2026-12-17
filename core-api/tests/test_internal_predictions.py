@@ -232,6 +232,40 @@ async def test_duplicate_delivery_is_idempotent(make_client, db_session):
     assert first_body["prediction_id"] == second_body["prediction_id"]
 
 
+@pytest.mark.anyio
+async def test_only_new_committed_predictions_are_broadcast(
+    make_client,
+    db_session,
+    monkeypatch,
+):
+    from app import ws
+
+    await register_model(db_session)
+    published = []
+    monkeypatch.setattr(ws.prediction_sockets, "publish", published.append)
+    payload = valid_payload()
+
+    async with make_client() as client:
+        first = await client.post(
+            "/internal/predictions",
+            json=payload,
+            headers={"X-Internal-Token": TOKEN},
+        )
+        duplicate = await client.post(
+            "/internal/predictions",
+            json=payload,
+            headers={"X-Internal-Token": TOKEN},
+        )
+
+    assert first.status_code == 201
+    assert duplicate.status_code == 200
+    assert len(published) == 1
+    assert published[0]["id"] == first.json()["prediction_id"]
+    assert published[0]["transaction_id"] == payload["transaction"]["transaction_id"]
+    assert "features" not in published[0]
+    assert "name_orig" not in published[0]
+
+
 @pytest.mark.parametrize("changed_field", ["fraud_probability", "features"])
 @pytest.mark.anyio
 async def test_duplicate_identity_with_changed_prediction_returns_409(

@@ -18,7 +18,7 @@ data/cache/*.parquet
 data/
 data/replay_labels/
 
-# Model artifacts Ã¢â‚¬â€ large binaries stay out of Git history
+# Model artifacts  large binaries stay out of Git history
 *.pkl
 *.joblib
 !models/.gitkeep
