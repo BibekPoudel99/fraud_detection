@@ -122,6 +122,16 @@ class RedisSessionMiddleware(BaseHTTPMiddleware):
         if request.method.upper() in CSRF_PROTECTED_METHODS:
             origin = request.headers.get("origin")
 
+            # A browser session cookie makes this a cookie-authenticated
+            # mutation. Require Origin in that case to prevent CSRF.
+            # Cookie-less clients may omit Origin, but any supplied Origin
+            # must still match the request origin.
+            if origin is None and session_id is not None:
+                return JSONResponse(
+                    {"detail": "Origin header required for session-authenticated request"},
+                    status_code=403,
+                )
+
             if origin is not None:
                 try:
                     supplied_origin = urlsplit(origin)

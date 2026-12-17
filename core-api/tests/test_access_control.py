@@ -87,6 +87,50 @@ ACCESS_CASES = [
         },
     },
     {
+        "name": "prediction log",
+        "method": "GET",
+        "path": "/api/predictions",
+        "expected": {
+            None: 401,
+            "customer": 403,
+            "analyst": 200,
+            "admin": 200,
+        },
+    },
+    {
+        "name": "model log list",
+        "method": "GET",
+        "path": "/api/models",
+        "expected": {
+            None: 401,
+            "customer": 403,
+            "analyst": 200,
+            "admin": 200,
+        },
+    },
+    {
+        "name": "model log detail",
+        "method": "GET",
+        "path": "/api/models/nonexistent-model-version",
+        "expected": {
+            None: 401,
+            "customer": 403,
+            "analyst": 404,
+            "admin": 404,
+        },
+    },
+    {
+        "name": "ETL run log",
+        "method": "GET",
+        "path": "/api/etl-runs",
+        "expected": {
+            None: 401,
+            "customer": 403,
+            "analyst": 200,
+            "admin": 200,
+        },
+    },
+    {
         "name": "review detail",
         "method": "GET",
         "path": "/api/reviews/999999",
@@ -161,6 +205,126 @@ ACCESS_CASES = [
             "admin": 403,
         },
     },
+
+    {
+        "name": "admin user detail",
+        "method": "GET",
+        "path": "/admin/users/999999",
+        "expected": {
+            None: 401,
+            "customer": 403,
+            "analyst": 403,
+            "admin": 404,
+        },
+    },
+    {
+        "name": "create admin user",
+        "method": "POST",
+        "path": "/admin/users",
+        "kwargs": {
+            "json": {
+                "email": "rbac-created-user@tests.local",
+                "password": "test-only-password-123",
+                "role": "customer",
+            }
+        },
+        "expected": {
+            None: 401,
+            "customer": 403,
+            "analyst": 403,
+            "admin": 201,
+        },
+    },
+    {
+        "name": "update admin user",
+        "method": "PATCH",
+        "path": "/admin/users/999999",
+        "kwargs": {"json": {"is_active": False}},
+        "expected": {
+            None: 401,
+            "customer": 403,
+            "analyst": 403,
+            "admin": 404,
+        },
+    },
+    {
+        "name": "delete admin user",
+        "method": "DELETE",
+        "path": "/admin/users/999999",
+        "expected": {
+            None: 401,
+            "customer": 403,
+            "analyst": 403,
+            "admin": 404,
+        },
+    },
+    {
+        "name": "dashboard summary",
+        "method": "GET",
+        "path": "/api/dashboard/summary",
+        "expected": {
+            None: 401,
+            "customer": 403,
+            "analyst": 200,
+            "admin": 200,
+        },
+    },
+    {
+        "name": "report summary",
+        "method": "GET",
+        "path": "/api/reports/summary",
+        "expected": {
+            None: 401,
+            "customer": 403,
+            "analyst": 200,
+            "admin": 200,
+        },
+    },
+    {
+        "name": "CSV predictions export",
+        "method": "GET",
+        "path": "/api/exports/predictions.csv",
+        "expected": {
+            None: 401,
+            "customer": 403,
+            "analyst": 200,
+            "admin": 200,
+        },
+    },
+    {
+        "name": "XLSX predictions export",
+        "method": "GET",
+        "path": "/api/exports/predictions.xlsx",
+        "expected": {
+            None: 401,
+            "customer": 403,
+            "analyst": 200,
+            "admin": 200,
+        },
+    },
+    {
+        "name": "NEPSE activity",
+        "method": "GET",
+        "path": "/api/nepse/activity",
+        "expected": {
+            None: 401,
+            "customer": 403,
+            "analyst": 200,
+            "admin": 200,
+        },
+    },
+    {
+        "name": "NEPSE summary",
+        "method": "GET",
+        "path": "/api/nepse/summary",
+        "expected": {
+            None: 401,
+            "customer": 403,
+            "analyst": 200,
+            "admin": 200,
+        },
+    },
+
 ]
 
 
@@ -177,6 +341,15 @@ ACCESS_CASES = [
 async def test_role_access_matrix(make_client, db_session, case, user_role):
     user = ROLE_USERS.get(user_role)
     kwargs = case.get("kwargs", {})
+
+    # The admin-create case needs its target role in the disposable test DB.
+    if case["name"] == "create admin user" and user_role == "admin":
+        role = await db_session.scalar(
+            select(Role).where(Role.name == RoleName.CUSTOMER.value)
+        )
+        if role is None:
+            db_session.add(Role(name=RoleName.CUSTOMER.value))
+            await db_session.flush()
 
     # Successful transaction submissions require a persisted owner user.
     if case["name"] == "submit transaction" and user_role in {
@@ -328,4 +501,250 @@ def test_every_non_public_api_route_has_an_access_control_boundary():
     assert unprotected == [], (
         "Routes missing an explicit access-control boundary: "
         f"{unprotected}"
+    )
+
+
+
+# ---------------------------------------------------------------------------
+# Exhaustive registered-route authorization policy (B10)
+# ---------------------------------------------------------------------------
+
+PUBLIC_HTTP_ROUTES = {
+    ("GET", "/health"),
+    ("POST", "/auth/register"),
+    ("POST", "/auth/login"),
+    ("POST", "/auth/logout"),
+}
+
+INTERNAL_HTTP_ROUTES = {
+    ("POST", "/internal/predictions"),
+    ("POST", "/internal/nepse/analysis"),
+}
+
+AUTHENTICATED_HTTP_ROUTES = {
+    ("GET", "/whoami"),
+}
+
+# These are exact allowed-role policies, not merely authentication checks.
+PROTECTED_HTTP_ROUTES = {
+    ("GET", "/analyst/predictions"): {"admin", "fraud_analyst"},
+    ("GET", "/customer/transactions"): {"customer"},
+
+    ("POST", "/api/transactions"): {"admin", "customer"},
+    ("GET", "/api/transactions/mine"): {"customer"},
+
+    ("GET", "/api/reviews"): {"admin", "fraud_analyst"},
+    ("GET", "/api/reviews/{prediction_id}"): {"admin", "fraud_analyst"},
+    ("POST", "/api/reviews/{prediction_id}/decision"): {
+        "admin", "fraud_analyst"
+    },
+    ("GET", "/api/reviews/{prediction_id}/notes"): {
+        "admin", "fraud_analyst"
+    },
+    ("POST", "/api/reviews/{prediction_id}/notes"): {
+        "admin", "fraud_analyst"
+    },
+
+    ("GET", "/api/predictions"): {"admin", "fraud_analyst"},
+    ("GET", "/api/dashboard/summary"): {"admin", "fraud_analyst"},
+    ("GET", "/api/reports/summary"): {"admin", "fraud_analyst"},
+
+    ("GET", "/api/models"): {"admin", "fraud_analyst"},
+    ("GET", "/api/models/{version}"): {"admin", "fraud_analyst"},
+    ("GET", "/api/etl-runs"): {"admin", "fraud_analyst"},
+
+    ("GET", "/api/nepse/activity"): {"admin", "fraud_analyst"},
+    ("GET", "/api/nepse/summary"): {"admin", "fraud_analyst"},
+
+    ("POST", "/api/batch-uploads"): {"admin", "fraud_analyst"},
+
+    ("GET", "/api/exports/predictions.csv"): {
+        "admin", "fraud_analyst"
+    },
+    ("GET", "/api/exports/predictions.xlsx"): {
+        "admin", "fraud_analyst"
+    },
+
+    ("GET", "/admin/users"): {"admin"},
+    ("POST", "/admin/users"): {"admin"},
+    ("GET", "/admin/users/{user_id}"): {"admin"},
+    ("PATCH", "/admin/users/{user_id}"): {"admin"},
+    ("DELETE", "/admin/users/{user_id}"): {"admin"},
+}
+
+EXPECTED_WEBSOCKET_PATHS = {
+    "/ws/predictions",
+}
+
+EXPECTED_HTTP_ROUTES = (
+    PUBLIC_HTTP_ROUTES
+    | INTERNAL_HTTP_ROUTES
+    | AUTHENTICATED_HTTP_ROUTES
+    | set(PROTECTED_HTTP_ROUTES)
+)
+
+
+def _registered_websocket_routes(routes):
+    """Yield registered WebSocket routes recursively."""
+    from starlette.routing import WebSocketRoute
+
+    for route in routes:
+        if isinstance(route, WebSocketRoute):
+            yield route
+        elif hasattr(route, "routes"):
+            yield from _registered_websocket_routes(route.routes)
+        elif hasattr(route, "original_router"):
+            yield from _registered_websocket_routes(
+                route.original_router.routes
+            )
+
+
+def _dependency_calls(route):
+    """Collect dependency callables, including nested dependencies."""
+    calls = []
+
+    def collect(dependant):
+        if dependant.call is not None:
+            calls.append(dependant.call)
+
+        for child in dependant.dependencies:
+            collect(child)
+
+    collect(route.dependant)
+    return calls
+
+
+def _role_policy_from_dependency(call):
+    """Read the allowed-role closure created by require_role()."""
+    import inspect
+
+    if getattr(call, "__name__", "") != "dependency":
+        return None
+
+    try:
+        nonlocals = inspect.getclosurevars(call).nonlocals
+    except (TypeError, ValueError):
+        return None
+
+    allowed = nonlocals.get("allowed")
+
+    if isinstance(allowed, (set, frozenset)):
+        return frozenset(allowed)
+
+    return None
+
+
+def test_registered_http_routes_match_complete_security_inventory():
+    app = create_app()
+
+    actual = {
+        (method, route.path)
+        for route in _registered_api_routes(app.routes)
+        for method in (route.methods or set())
+    }
+
+    missing_policy = sorted(actual - EXPECTED_HTTP_ROUTES)
+    stale_policy = sorted(EXPECTED_HTTP_ROUTES - actual)
+
+    assert not missing_policy and not stale_policy, (
+        "HTTP route inventory and security policy differ. "
+        f"Routes missing policies: {missing_policy}; "
+        f"policies without registered routes: {stale_policy}"
+    )
+
+    assert len(actual) == 32, (
+        f"Expected 32 registered HTTP operations, found {len(actual)}"
+    )
+
+
+def test_every_protected_route_has_its_exact_role_policy():
+    app = create_app()
+    routes = {
+        (method, route.path): route
+        for route in _registered_api_routes(app.routes)
+        for method in (route.methods or set())
+    }
+
+    for route_key, expected_roles in PROTECTED_HTTP_ROUTES.items():
+        route = routes[route_key]
+        calls = _dependency_calls(route)
+
+        assert any(
+            getattr(call, "__name__", "") == "require_user"
+            for call in calls
+        ), f"{route_key} does not require an authenticated user"
+
+        actual_role_policies = {
+            policy
+            for call in calls
+            if (policy := _role_policy_from_dependency(call)) is not None
+        }
+
+        assert actual_role_policies == {frozenset(expected_roles)}, (
+            f"{route_key} role policy mismatch. "
+            f"Expected {sorted(expected_roles)}, "
+            f"found {[sorted(item) for item in actual_role_policies]}"
+        )
+
+
+def test_whoami_requires_authentication_without_restricting_roles():
+    app = create_app()
+    route = next(
+        route
+        for route in _registered_api_routes(app.routes)
+        if route.path == "/whoami" and "GET" in (route.methods or set())
+    )
+
+    calls = _dependency_calls(route)
+
+    assert any(
+        getattr(call, "__name__", "") == "require_user"
+        for call in calls
+    )
+
+    assert not any(
+        _role_policy_from_dependency(call) is not None
+        for call in calls
+    ), "/whoami should accept every authenticated application role"
+
+
+def test_internal_routes_require_internal_token_header():
+    app = create_app()
+    routes = {
+        (method, route.path): route
+        for route in _registered_api_routes(app.routes)
+        for method in (route.methods or set())
+    }
+
+    for route_key in INTERNAL_HTTP_ROUTES:
+        route = routes[route_key]
+        header_aliases = {
+            parameter.alias
+            for parameter in route.dependant.header_params
+        }
+
+        assert "X-Internal-Token" in header_aliases, (
+            f"{route_key} is missing its X-Internal-Token header"
+        )
+
+
+def test_registered_websocket_inventory_and_role_policy_are_complete():
+    from app.ws import ALLOWED_ROLES
+
+    app = create_app()
+
+    actual_paths = {
+        route.path
+        for route in _registered_websocket_routes(app.routes)
+    }
+
+    assert actual_paths == EXPECTED_WEBSOCKET_PATHS, (
+        "WebSocket route inventory changed. "
+        f"Expected {sorted(EXPECTED_WEBSOCKET_PATHS)}, "
+        f"found {sorted(actual_paths)}"
+    )
+
+    assert ALLOWED_ROLES == {"admin", "fraud_analyst"}, (
+        "Prediction WebSocket must be restricted to Admin and "
+        "Fraud Analyst roles"
     )

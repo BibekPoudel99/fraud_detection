@@ -85,6 +85,12 @@ async def list_review_queue(
 ):
     """List REVIEW and HIGH_RISK predictions with optional filters and pagination."""
 
+    if date_from is not None and date_to is not None and date_from > date_to:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="date_from must be less than or equal to date_to",
+        )
+
     if review_status is not None and review_status not in REVIEW_STATUSES:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -240,7 +246,7 @@ async def get_review_detail(
             "risk_tier": prediction.risk_tier,
             "threshold_review": prediction.threshold_review,
             "threshold_high_risk": prediction.threshold_high_risk,
-            "features": prediction.features,
+
             "inference_ms": prediction.inference_ms,
             "event_ingested_at": prediction.event_ingested_at,
             "decision_written_at": prediction.decision_written_at,

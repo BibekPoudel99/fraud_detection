@@ -2,7 +2,7 @@
 
 **Status:** Implemented and verified against the current backend.
 **Owner:** Backend implementation.
-**Last reviewed:** 16 December 2026.
+**Last reviewed:** 17 December 2026.
 
 This document describes the actual HTTP contract between `inference-service`, the PaySim worker, and `core-api`.
 
@@ -26,14 +26,14 @@ The browser does not call `inference-service`. Internal service communication us
 
 | Setting | Verified value |
 |---|---|
-| Model version | `xgb-0001` |
-| Algorithm | XGBoost (`xgboost-cpu==3.2.0`) |
+| Model version | `random-forest-v1.0.0` |
+| Algorithm | `RandomForestClassifier` |
 | Feature schema | `1.0.0` |
 | Feature count | 12 |
-| Artifact | `models/xgb-0001.joblib` |
-| Artifact SHA-256 | `C222C4D723FA760EA10FB1511716DCF5F929A59FC70E18216629F2C6533AD65A` |
-| Review threshold | `0.6987002789974213` |
-| High-risk threshold | `0.7088562846183777` |
+| Artifact | `/app/models/random_forest_v1.0.0.joblib` |
+| Artifact SHA-256 | `f3cf59940a5827823008d2f8ab8300c97e9e8c06704e3ad522a680a9ce0b779d` |
+| Review threshold | `0.50` |
+| High-risk threshold | `0.90` |
 
 The model version, feature schema, feature names, and risk-tier thresholds are loaded from the model artifact. They are returned in each successful prediction response and must match the metadata registered in core-api.
 
@@ -145,11 +145,11 @@ Example response:
 
 ```json
 {
-  "model_version": "xgb-0001",
+  "model_version": "random-forest-v1.0.0",
   "feature_schema_version": "1.0.0",
   "thresholds": {
-    "review": 0.6987002789974213,
-    "high_risk": 0.7088562846183777
+    "review": 0.50,
+    "high_risk": 0.90
   },
   "predictions": [
     {
@@ -269,7 +269,7 @@ The upload's transaction and prediction writes are committed atomically by core-
 | B: NEPSE floorsheet | No | Separate rolling z-score and rule-based anomaly analysis. |
 | C: CSV upload | Yes | core-api computes features and sends chunks to inference-service. |
 
-Flow B is not part of the PaySim XGBoost prediction contract.
+Flow B is not part of the PaySim Random Forest prediction contract.
 
 Flow C uses the shared feature implementation with fresh in-memory feature state for each upload. It does not use a persistent Redis stream state for batch uploads.
 
@@ -347,7 +347,7 @@ It returns synthetic probabilities and uses mock-only thresholds of `0.30` and `
 It may be used for isolated client development, but it must not be used for the final backend demonstration or reported as model output.
 ## 13. Contract maintenance
 
-The active service loads the model version and thresholds from the artifact. core-api independently checks prediction metadata against its registered `xgb-0001` model record.
+The active service loads the model version and thresholds from the artifact. core-api independently checks prediction metadata against its registered `random-forest-v1.0.0` model record.
 
 The internal token is checked on `POST /predict` only, using constant-time comparison. A missing or invalid token returns HTTP `401` with `UNAUTHORIZED`. `GET /health` needs no token and returns `{"status":"ok"}` when the model is loaded, or HTTP `503` with `MODEL_NOT_LOADED` otherwise.
 

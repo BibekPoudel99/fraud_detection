@@ -96,6 +96,8 @@ This section documents the concrete technical decisions made once the supervisor
 
 **Alternative considered and rejected:** a fully separate JS frontend (React) consuming a pure JSON API. More modern-looking, but real added cost (build pipeline, CORS configuration, state management) for no requirement that actually needs it.
 
+**WebSocket deployment boundary:** The current prediction connection manager is intentionally process-local and supports the project's single-process `core-api` deployment. If `core-api` is later run with multiple Uvicorn workers or multiple replicas, each process will have its own connected-client registry. In that deployment, committed prediction events must also be published through shared Redis Pub/Sub (or an equivalent broker), with each process forwarding received events to its own connected clients. Redis-backed sessions alone do not provide cross-process WebSocket broadcast.
+
 ### 5.4 Data access: SQLAlchemy 2.0 (async) + Alembic
 
 **Decision:** SQLAlchemy 2.0's async ORM with the `asyncpg` driver for PostgreSQL, migrations managed via Alembic.
@@ -186,7 +188,7 @@ This section documents the concrete technical decisions made once the supervisor
 | Submit a transaction | Yes | No | Yes |
 | View own transactions only | No | No | Yes |
 | View NEPSE live anomaly panel | Yes | Yes | No |
-| Generate reports / view model logs | Yes | Yes | No |
+| View dashboard summaries / generate reports / view model logs | Yes | Yes | No |
 | Upload transaction batch (CSV) | Yes | Yes | No |
 
 ### 5.11 Full technology stack (locked)

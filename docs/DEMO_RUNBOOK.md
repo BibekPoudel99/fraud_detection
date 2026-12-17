@@ -14,7 +14,7 @@ The platform contains three processing flows:
 
 
 
-- **Flow A — PaySim:** Redis Streams, shared feature processing, XGBoost inference (`xgb-0001`), and Core API persistence.
+- **Flow A — PaySim:** Redis Streams, shared feature processing, Random Forest inference (`random-forest-v1.0.0`), and Core API persistence.
 
 - **Flow B — NEPSE:** Synthetic floorsheet ingestion, rolling z-score and rule-based anomaly detection, and Core API persistence.
 
@@ -208,10 +208,10 @@ Expected inference health response when the artifact is mounted and loaded:
 
 The health endpoint reports readiness only. Confirm model metadata from a successful prediction response:
 
-- Model version: `xgb-0001`
+- Model version: `random-forest-v1.0.0`
 - Feature schema: `1.0.0`
-- Review threshold: `0.6987002789974213`
-- High-risk threshold: `0.7088562846183777`
+- Review threshold: `0.50`
+- High-risk threshold: `0.90`
 
 
 
@@ -385,7 +385,7 @@ The producer publishes fixture events to:
 
 
 
-The consumer applies rolling z-score and rule-based anomaly detection. It does not use the PaySim XGBoost model.
+The consumer applies rolling z-score and rule-based anomaly detection. It does not use the PaySim Random Forest model.
 
 
 
@@ -1196,7 +1196,7 @@ Do not use `docker compose down -v` for normal shutdown: that command removes na
 
 - NEPSE demo events come from a synthetic fixture.
 
-- The NEPSE detector uses rolling statistical and rule-based methods, not the PaySim XGBoost model.
+- The NEPSE detector uses rolling statistical and rule-based methods, not the PaySim Random Forest model.
 
 - Batch CSV processing is not a real-time ingestion mechanism.
 

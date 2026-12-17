@@ -146,6 +146,20 @@ def test_validate_rows_reports_bad_rows_and_caps_details():
     assert rejected_details[0]["error"]
 
 
+def test_validate_rows_rejects_malformed_numeric_values():
+    frame = valid_csv_frame()
+    frame["amount"] = frame["amount"].astype(object)
+    frame.loc[0, "amount"] = "not-a-number"
+
+    valid_indices, rejected_details, rejected_count = _validate_rows(frame)
+
+    assert valid_indices == [1]
+    assert rejected_count == 1
+    assert len(rejected_details) == 1
+    assert rejected_details[0]["row"] == 1
+    assert rejected_details[0]["error"]
+
+
 # ---------------------------------------------------------------------------
 # Database-backed Flow C integration tests
 # ---------------------------------------------------------------------------
@@ -320,6 +334,120 @@ async def test_analyst_batch_upload_persists_transactions_and_predictions(
     assert len(predictions) == 2
     assert all(row.owner_user_id == analyst.id for row in transactions)
     assert all(row.source == "batch_upload" for row in transactions)
+
+
+@pytest.mark.anyio
+async def test_batch_upload_sorts_chronologically_and_stably(
+    make_client,
+    db_session,
+    monkeypatch,
+):
+    from app.routers import batch_uploads
+
+    analyst = await create_batch_test_user(
+        db_session,
+        RoleName.FRAUD_ANALYST,
+        "batch-stable-order@example.com",
+    )
+    await register_batch_test_model(db_session)
+
+    frame = pd.DataFrame(
+        [
+            {
+                "step": 3,
+                "type": "TRANSFER",
+                "amount": 103.0,
+                "nameOrig": "ORIGIN_STEP3",
+                "oldbalanceOrg": 500.0,
+                "newbalanceOrig": 397.0,
+                "nameDest": "DEST_STEP3",
+                "oldbalanceDest": 0.0,
+                "newbalanceDest": 103.0,
+            },
+            {
+                "step": 1,
+                "type": "TRANSFER",
+                "amount": 101.0,
+                "nameOrig": "ORIGIN_STEP1_A",
+                "oldbalanceOrg": 500.0,
+                "newbalanceOrig": 399.0,
+                "nameDest": "DEST_STEP1_A",
+                "oldbalanceDest": 0.0,
+                "newbalanceDest": 101.0,
+            },
+            {
+                "step": 1,
+                "type": "TRANSFER",
+                "amount": 102.0,
+                "nameOrig": "ORIGIN_STEP1_B",
+                "oldbalanceOrg": 500.0,
+                "newbalanceOrig": 398.0,
+                "nameDest": "DEST_STEP1_B",
+                "oldbalanceDest": 0.0,
+                "newbalanceDest": 102.0,
+            },
+            {
+                "step": 2,
+                "type": "TRANSFER",
+                "amount": 104.0,
+                "nameOrig": "ORIGIN_STEP2",
+                "oldbalanceOrg": 500.0,
+                "newbalanceOrig": 396.0,
+                "nameDest": "DEST_STEP2",
+                "oldbalanceDest": 0.0,
+                "newbalanceDest": 104.0,
+            },
+        ]
+    )
+
+    captured = {}
+    original_builder = batch_uploads.build_feature_table
+
+    def spy_build_feature_table(frame, *, store=None, validate=True):
+        captured["steps"] = frame["step"].tolist()
+        captured["origins"] = frame["nameOrig"].tolist()
+        captured["store"] = store
+        captured["validate"] = validate
+        return original_builder(frame, store=store, validate=validate)
+
+    async def fake_request_inference(client, payload):
+        return fake_inference_response(payload)
+
+    monkeypatch.setattr(
+        batch_uploads,
+        "build_feature_table",
+        spy_build_feature_table,
+    )
+    monkeypatch.setattr(
+        batch_uploads,
+        "_request_inference",
+        fake_request_inference,
+    )
+
+    async with make_client(analyst) as client:
+        response = await client.post(
+            "/api/batch-uploads",
+            files={
+                "file": (
+                    "unordered-transactions.csv",
+                    frame.to_csv(index=False).encode(),
+                    "text/csv",
+                )
+            },
+        )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["scored_rows"] == 4
+
+    assert captured["steps"] == [1, 1, 2, 3]
+    assert captured["origins"] == [
+        "ORIGIN_STEP1_A",
+        "ORIGIN_STEP1_B",
+        "ORIGIN_STEP2",
+        "ORIGIN_STEP3",
+    ]
+    assert captured["store"] is None
+    assert captured["validate"] is False
 
 
 @pytest.mark.anyio

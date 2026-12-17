@@ -464,3 +464,126 @@ async def test_valid_token_with_invalid_body_returns_422(make_client):
         )
 
     assert response.status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# Sprint 2 B3: WebSocket notification integration
+# ---------------------------------------------------------------------------
+
+@pytest.mark.anyio
+async def test_new_prediction_broadcasts_exact_event_after_commit(
+    make_client,
+    db_session,
+    monkeypatch,
+):
+    from app.ws import manager
+
+    await register_model(db_session)
+
+    events = []
+    monkeypatch.setattr(manager, "broadcast", lambda event: events.append(event))
+
+    payload = valid_payload()
+
+    async with make_client() as client:
+        response = await client.post(
+            "/internal/predictions",
+            json=payload,
+            headers={"X-Internal-Token": TOKEN},
+        )
+
+    assert response.status_code == 201
+    assert response.json()["created"] is True
+    assert len(events) == 1
+
+    event = events[0]
+
+    assert set(event) == {
+        "type",
+        "id",
+        "transaction_id",
+        "risk_tier",
+        "fraud_probability",
+        "model_version",
+        "source",
+        "decision_written_at",
+    }
+    assert event["type"] == "prediction"
+    assert event["id"] == response.json()["prediction_id"]
+    assert event["transaction_id"] == payload["transaction"]["transaction_id"]
+    assert event["risk_tier"] == payload["risk_tier"]
+    assert event["fraud_probability"] == payload["fraud_probability"]
+    assert event["model_version"] == MODEL_VERSION
+    assert event["source"] == "replay"
+    assert datetime.fromisoformat(event["decision_written_at"]).tzinfo is not None
+
+    # No account names, feature vector, or other private transaction fields.
+    assert "features" not in event
+    assert "name_orig" not in event
+    assert "name_dest" not in event
+
+
+@pytest.mark.anyio
+async def test_duplicate_prediction_does_not_broadcast_again(
+    make_client,
+    db_session,
+    monkeypatch,
+):
+    from app.ws import manager
+
+    await register_model(db_session)
+
+    events = []
+    monkeypatch.setattr(manager, "broadcast", lambda event: events.append(event))
+
+    payload = valid_payload()
+
+    async with make_client() as client:
+        first = await client.post(
+            "/internal/predictions",
+            json=payload,
+            headers={"X-Internal-Token": TOKEN},
+        )
+        second = await client.post(
+            "/internal/predictions",
+            json=payload,
+            headers={"X-Internal-Token": TOKEN},
+        )
+
+    assert first.status_code == 201
+    assert second.status_code == 200
+    assert first.json()["created"] is True
+    assert second.json()["created"] is False
+    assert first.json()["prediction_id"] == second.json()["prediction_id"]
+    assert len(events) == 1
+
+
+@pytest.mark.anyio
+async def test_failed_commit_does_not_broadcast(
+    make_client,
+    db_session,
+    monkeypatch,
+):
+    from app.ws import manager
+
+    await register_model(db_session)
+
+    events = []
+    monkeypatch.setattr(manager, "broadcast", lambda event: events.append(event))
+
+    async def fail_commit():
+        raise RuntimeError("simulated commit failure")
+
+    monkeypatch.setattr(db_session, "commit", fail_commit)
+
+    payload = valid_payload()
+
+    with pytest.raises(RuntimeError, match="simulated commit failure"):
+        async with make_client() as client:
+            await client.post(
+                "/internal/predictions",
+                json=payload,
+                headers={"X-Internal-Token": TOKEN},
+            )
+
+    assert events == []

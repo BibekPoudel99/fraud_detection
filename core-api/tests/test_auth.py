@@ -495,7 +495,7 @@ async def test_database_failure_during_session_lookup_returns_503(
     assert response.json()["detail"] == "Authentication service unavailable"
 
 @pytest.mark.anyio
-async def test_logout_allows_missing_origin(auth_client):
+async def test_logout_rejects_missing_origin_for_session_cookie(auth_client):
     client, fake_redis = auth_client
 
     registration = await client.post(
@@ -518,11 +518,20 @@ async def test_logout_allows_missing_origin(auth_client):
 
     session_id = client.cookies.get("session")
     session_key = f"auth:session:{session_id}"
-
     assert session_key in fake_redis.data
 
-    response = await client.post("/auth/logout")
+    blocked = await client.post("/auth/logout")
+    assert blocked.status_code == 403
+    assert blocked.json() == {
+        "detail": "Origin header required for session-authenticated request"
+    }
+    assert session_key in fake_redis.data
 
+    # A same-origin logout remains valid and revokes the server-side session.
+    response = await client.post(
+        "/auth/logout",
+        headers={"Origin": "http://test"},
+    )
     assert response.status_code == 204
     assert session_key not in fake_redis.data
 
@@ -562,6 +571,7 @@ async def test_login_rotates_previous_session_id(auth_client):
 
     second_login = await client.post(
         "/auth/login",
+        headers={"Origin": "http://test"},
         json={
             "email": "rotation@example.com",
             "password": "StrongPassword123!",
@@ -640,7 +650,7 @@ async def test_logout_cookie_replay_is_rejected(auth_client):
     old_session_id = client.cookies.get("session")
     old_session_key = f"auth:session:{old_session_id}"
 
-    logout = await client.post("/auth/logout")
+    logout = await client.post("/auth/logout", headers={"Origin": "http://test"})
     assert logout.status_code == 204
     assert old_session_key not in fake_redis.data
 
@@ -953,7 +963,7 @@ async def test_real_redis_session_lifecycle(db_session, monkeypatch):
         session_key = f"auth:session:{session_id}"
         assert await redis.exists(session_key) == 1
 
-        logout = await client.post("/auth/logout")
+        logout = await client.post("/auth/logout", headers={"Origin": "http://test"})
         assert logout.status_code == 204
         assert await redis.exists(session_key) == 0
 
@@ -1080,3 +1090,199 @@ async def test_csrf_rejects_foreign_origin_for_anonymous_auth_requests(auth_clie
         },
     )
     assert allowed_registration.status_code == 201
+
+# ---------------------------------------------------------------------------
+# B10: CSRF coverage for every registered state-changing HTTP operation
+# ---------------------------------------------------------------------------
+
+INTERNAL_TOKEN_MUTATION_ROUTES = {
+    ("POST", "/internal/predictions"),
+    ("POST", "/internal/nepse/analysis"),
+}
+
+CSRF_MUTATION_ROUTES = {
+    ("POST", "/auth/register"),
+    ("POST", "/auth/login"),
+    ("POST", "/auth/logout"),
+
+    ("POST", "/api/batch-uploads"),
+
+    ("POST", "/api/reviews/{prediction_id}/decision"),
+    ("POST", "/api/reviews/{prediction_id}/notes"),
+
+    ("POST", "/api/transactions"),
+
+    ("POST", "/admin/users"),
+    ("PATCH", "/admin/users/{user_id}"),
+    ("DELETE", "/admin/users/{user_id}"),
+}
+
+
+def test_csrf_inventory_covers_every_state_changing_http_route():
+    from fastapi.routing import APIRoute
+
+    app = create_app()
+
+    def registered_api_routes(routes):
+        for route in routes:
+            if isinstance(route, APIRoute):
+                yield route
+            elif hasattr(route, "routes"):
+                yield from registered_api_routes(route.routes)
+            elif hasattr(route, "original_router"):
+                yield from registered_api_routes(route.original_router.routes)
+
+    all_mutations = {
+        (method, route.path)
+        for route in registered_api_routes(app.routes)
+        for method in (route.methods or set())
+        if method in {"POST", "PUT", "PATCH", "DELETE"}
+    }
+
+    actual_internal = {
+        route for route in all_mutations
+        if route[1].startswith("/internal/")
+    }
+    actual_browser = all_mutations - actual_internal
+
+    assert actual_browser == CSRF_MUTATION_ROUTES, (
+        "Browser CSRF inventory is incomplete or stale. "
+        f"Missing from tests: {sorted(actual_browser - CSRF_MUTATION_ROUTES)}; "
+        f"No longer registered: {sorted(CSRF_MUTATION_ROUTES - actual_browser)}"
+    )
+    assert actual_internal == INTERNAL_TOKEN_MUTATION_ROUTES, (
+        "Internal-token mutation inventory is incomplete or stale. "
+        f"Missing from tests: {sorted(actual_internal - INTERNAL_TOKEN_MUTATION_ROUTES)}; "
+        f"No longer registered: {sorted(INTERNAL_TOKEN_MUTATION_ROUTES - actual_internal)}"
+    )
+
+
+@pytest.mark.anyio
+async def test_csrf_policy_covers_every_browser_mutation_route(auth_client):
+    client, fake_redis = auth_client
+
+    # Obtain a real, valid browser session using the existing auth flow.
+    registration = await client.post(
+        "/auth/register",
+        json={
+            "email": "csrf-route-coverage@example.com",
+            "password": "StrongPassword123!",
+        },
+    )
+    assert registration.status_code == 201, registration.text
+
+    login = await client.post(
+        "/auth/login",
+        json={
+            "email": "csrf-route-coverage@example.com",
+            "password": "StrongPassword123!",
+        },
+    )
+    assert login.status_code == 200, login.text
+
+    session_id = client.cookies.get("session")
+    assert session_id is not None
+
+    session_key = f"auth:session:{session_id}"
+    assert session_key in fake_redis.data
+
+    # Use concrete paths for parameterized endpoints.
+    mutation_paths = [
+        ("POST", "/auth/register"),
+        ("POST", "/auth/login"),
+        ("POST", "/api/batch-uploads"),
+        ("POST", "/api/reviews/1/decision"),
+        ("POST", "/api/reviews/1/notes"),
+        ("POST", "/api/transactions"),
+        ("POST", "/admin/users"),
+        ("PATCH", "/admin/users/999999"),
+        ("DELETE", "/admin/users/999999"),
+        # Keep logout last because the same-origin request revokes the session.
+        ("POST", "/auth/logout"),
+    ]
+
+    import re
+
+    tested_mutations = set()
+    for method, concrete_path in mutation_paths:
+        route_template = re.sub(
+            r"^(/api/reviews/)\d+(/(?:decision|notes))$",
+            r"\1{prediction_id}\2",
+            concrete_path,
+        )
+        route_template = re.sub(
+            r"^(/admin/users/)\d+$",
+            r"\1{user_id}",
+            route_template,
+        )
+        tested_mutations.add((method, route_template))
+
+    assert tested_mutations == CSRF_MUTATION_ROUTES, (
+        "CSRF behavior test paths differ from the registered browser "
+        "mutation inventory. "
+        f"Not exercised: "
+        f"{sorted(CSRF_MUTATION_ROUTES - tested_mutations)}; "
+        f"Unexpected: "
+        f"{sorted(tested_mutations - CSRF_MUTATION_ROUTES)}"
+    )
+    assert len(mutation_paths) == len(tested_mutations), (
+        "CSRF behavior test contains duplicate mutation paths."
+    )
+
+    for method, path in mutation_paths:
+        # A browser session cookie without Origin must be rejected.
+        missing_origin = await client.request(method, path)
+
+        assert missing_origin.status_code == 403, (
+            f"{method} {path} accepted a session cookie without Origin: "
+            f"{missing_origin.status_code} {missing_origin.text}"
+        )
+        assert missing_origin.json()["detail"] == (
+            "Origin header required for session-authenticated request"
+        )
+
+        # A foreign Origin must also be rejected.
+        foreign_origin = await client.request(
+            method,
+            path,
+            headers={"Origin": "https://attacker.example"},
+        )
+
+        assert foreign_origin.status_code == 403, (
+            f"{method} {path} accepted a foreign Origin: "
+            f"{foreign_origin.status_code} {foreign_origin.text}"
+        )
+        assert foreign_origin.json()["detail"] == (
+            "Cross-origin request rejected"
+        )
+
+        # Same-origin requests must pass the CSRF middleware.
+        # A later endpoint-level 401/403/422 is acceptable here.
+        same_origin = await client.request(
+            method,
+            path,
+            headers={"Origin": "http://test"},
+        )
+
+        detail = (
+            same_origin.json().get("detail")
+            if same_origin.headers.get("content-type", "").startswith(
+                "application/json"
+            )
+            else None
+        )
+
+        assert not (
+            isinstance(detail, str)
+            and detail in {
+                "Origin header required for session-authenticated request",
+                "Cross-origin request rejected",
+            }
+        ), (
+            f"{method} {path} was incorrectly blocked by CSRF despite "
+            f"a same-origin header: {same_origin.status_code} "
+            f"{same_origin.text}"
+        )
+
+    # The same-origin logout above should have revoked the session.
+    assert session_key not in fake_redis.data

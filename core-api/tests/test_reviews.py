@@ -1,4 +1,4 @@
-"""Tests for analyst review decisions and investigation notes."""
+﻿"""Tests for analyst review decisions and investigation notes."""
 
 import pytest
 from sqlalchemy import select
@@ -42,7 +42,14 @@ async def create_review_user(db_session, role_name, email):
     )
 
 
-async def create_prediction(db_session, source="replay", risk_tier="HIGH_RISK"):
+
+async def create_prediction(
+    db_session,
+    source="replay",
+    risk_tier="HIGH_RISK",
+    transaction_id=None,
+    decision_at=None,
+):
     model = await db_session.get(ModelVersion, "review-test-v1")
 
     if model is None:
@@ -61,7 +68,10 @@ async def create_prediction(db_session, source="replay", risk_tier="HIGH_RISK"):
         await db_session.flush()
 
     transaction = Transaction(
-        transaction_id=f"review-test-{source}-{risk_tier}",
+        transaction_id=(
+            transaction_id
+            or f"review-test-{source}-{risk_tier}"
+        ),
         step=1,
         type="TRANSFER",
         amount=2500.0,
@@ -86,8 +96,8 @@ async def create_prediction(db_session, source="replay", risk_tier="HIGH_RISK"):
         threshold_high_risk=0.9,
         features={"amount": 2500.0},
         inference_ms=2.5,
-        event_ingested_at=transaction.created_at,
-        decision_written_at=transaction.created_at,
+        event_ingested_at=decision_at or transaction.created_at,
+        decision_written_at=decision_at or transaction.created_at,
     )
     db_session.add(prediction)
     await db_session.flush()
@@ -452,12 +462,34 @@ async def test_review_detail_returns_chronological_history_and_disclaimer(
     assert first.status_code == 201
     assert second.status_code == 201
     assert detail.status_code == 200
+
     body = detail.json()
-    assert [entry["review_status"] for entry in body["audit_history"]] == [
+    prediction_body = body["prediction"]
+    history = body["audit_history"]
+
+    assert [entry["review_status"] for entry in history] == [
         "FALSE_POSITIVE",
         "CONFIRMED_FRAUD",
     ]
     assert body["review_status"] == "CONFIRMED_FRAUD"
+
+    # Required model decision metadata.
+    assert prediction_body["model_version"] == prediction.model_version
+    assert prediction_body["fraud_probability"] == prediction.fraud_probability
+    assert prediction_body["threshold_review"] == prediction.threshold_review
+    assert prediction_body["threshold_high_risk"] == prediction.threshold_high_risk
+
+    # Decision history identifies the actor and records the decision time.
+    assert all(entry["actor_user_id"] == analyst.id for entry in history)
+    assert all(
+        entry["actor_email"] == "review-history@example.com"
+        for entry in history
+    )
+    assert all(entry["created_at"] is not None for entry in history)
+
+    # Raw model features are not part of the browser-facing response.
+    assert "features" not in prediction_body
+
     assert "decision-support estimate" in body["disclaimer"]
 
 
@@ -574,3 +606,117 @@ def test_audit_service_has_no_delete_function():
 
     assert function_names == ["record_review", "set_review_status"]
     assert not any("delete" in name.lower() for name in function_names)
+
+
+
+@pytest.mark.anyio
+async def test_review_queue_rejects_reversed_date_range(make_client, db_session):
+    analyst = await create_review_user(
+        db_session,
+        RoleName.FRAUD_ANALYST,
+        "review-date-range@example.com",
+    )
+
+    async with make_client(analyst) as client:
+        response = await client.get(
+            "/api/reviews",
+            params={
+                "date_from": "2030-01-01T00:00:00",
+                "date_to": "2020-01-01T00:00:00",
+            },
+        )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == (
+        "date_from must be less than or equal to date_to"
+    )
+
+@pytest.mark.anyio
+async def test_review_queue_filters_and_paginates(make_client, db_session):
+    from datetime import datetime, timedelta, timezone
+
+    analyst = await create_review_user(
+        db_session,
+        RoleName.FRAUD_ANALYST,
+        "review-filter-pagination@example.com",
+    )
+
+    base_time = datetime.now(timezone.utc)
+
+    first, _ = await create_prediction(
+        db_session,
+        transaction_id="review-filter-high-001",
+        risk_tier="HIGH_RISK",
+        decision_at=base_time - timedelta(days=3),
+    )
+    second, _ = await create_prediction(
+        db_session,
+        transaction_id="review-filter-high-002",
+        risk_tier="HIGH_RISK",
+        decision_at=base_time - timedelta(days=2),
+    )
+    third, _ = await create_prediction(
+        db_session,
+        transaction_id="review-filter-high-003",
+        risk_tier="HIGH_RISK",
+        decision_at=base_time - timedelta(days=1),
+    )
+    other_tier, _ = await create_prediction(
+        db_session,
+        transaction_id="review-filter-review-001",
+        risk_tier="REVIEW",
+        decision_at=base_time - timedelta(hours=12),
+    )
+
+    for prediction in (first, second, third, other_tier):
+        await record_review(
+            db_session,
+            prediction_id=prediction.id,
+            actor_user_id=analyst.id,
+            review_status="CONFIRMED_FRAUD",
+        )
+
+    await db_session.commit()
+
+    params = {
+        "review_status": "CONFIRMED_FRAUD",
+        "risk_tier": "HIGH_RISK",
+        "date_from": (base_time - timedelta(days=4)).isoformat(),
+        "date_to": (base_time - timedelta(hours=18)).isoformat(),
+        "page": 1,
+        "page_size": 2,
+    }
+
+    async with make_client(analyst) as client:
+        first_response = await client.get("/api/reviews", params=params)
+        second_response = await client.get(
+            "/api/reviews",
+            params={**params, "page": 2},
+        )
+
+    assert first_response.status_code == 200
+    assert second_response.status_code == 200
+
+    first_page = first_response.json()
+    second_page = second_response.json()
+
+    assert first_page["total"] == 3
+    assert first_page["page"] == 1
+    assert first_page["page_size"] == 2
+
+    assert [
+        item["transaction_id"] for item in first_page["items"]
+    ] == [
+        "review-filter-high-003",
+        "review-filter-high-002",
+    ]
+
+    assert [
+        item["transaction_id"] for item in second_page["items"]
+    ] == ["review-filter-high-001"]
+
+    assert all(
+        item["risk_tier"] == "HIGH_RISK"
+        and item["review_status"] == "CONFIRMED_FRAUD"
+        for item in first_page["items"]
+    )

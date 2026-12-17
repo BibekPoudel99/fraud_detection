@@ -17,6 +17,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.models.prediction import FraudPrediction, ModelVersion
 from app.models.transaction import Transaction
+from app.ws import manager
 from shared.features import FEATURE_NAMES, FEATURE_SCHEMA_VERSION
 
 
@@ -238,6 +239,8 @@ async def create_internal_prediction(
         )
     )
 
+    decision_written_at = datetime.now(timezone.utc)
+
     prediction_statement = (
         pg_insert(FraudPrediction)
         .values(
@@ -253,7 +256,7 @@ async def create_internal_prediction(
             },
             inference_ms=float(payload.inference_ms),
             event_ingested_at=payload.event_ingested_at,
-            decision_written_at=datetime.now(timezone.utc),
+            decision_written_at=decision_written_at,
         )
         .on_conflict_do_nothing(
             index_elements=[
@@ -293,6 +296,26 @@ async def create_internal_prediction(
 
         if prediction_id is not None:
             await db.commit()
+
+            # Notification is best-effort and happens only after the new row
+            # is committed. It must never turn a successful commit into a 500.
+            event = {
+                "type": "prediction",
+                "id": prediction_id,
+                "transaction_id": payload.transaction.transaction_id,
+                "risk_tier": payload.risk_tier,
+                "fraud_probability": float(payload.fraud_probability),
+                "model_version": payload.model_version,
+                "source": "replay",
+                "decision_written_at": decision_written_at.isoformat(),
+            }
+            try:
+                manager.broadcast(event)
+            except Exception:
+                # The persisted prediction remains successful even if
+                # notification scheduling is unavailable.
+                pass
+
             return {
                 "prediction_id": prediction_id,
                 "created": True,

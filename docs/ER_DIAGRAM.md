@@ -1,4 +1,4 @@
-# ER_DIAGRAM.md — core-api database (S1-05)
+﻿# ER_DIAGRAM.md â€” core-api database (S1-05)
 
 Source of truth is `core-api/app/models/`. This diagram must match the first Alembic migration; when a migration changes a table, change this file in the same PR. Sessions are **not** in the database (they live in Redis).
 
@@ -114,7 +114,7 @@ erDiagram
 | `(transaction_id, model_version)` unique | Retries and redeliveries insert the same row twice; the second must be a no-op (API_CONTRACT section 8). | Application-level "check then insert" (a race). |
 | `features` JSONB stored with each prediction | Any prediction can be explained later from the exact vector that was scored. | Recomputing features at review time (state has moved on). |
 | Two timestamps on `fraud_predictions` | `decision_written_at - event_ingested_at` is the measured latency behind the "near-real-time" claim. | A single `created_at`. |
-| Append-only tables have no update/delete code; DB triggers are an optional hardening step | The auditability claim holds in code today, and at the database once `alembic/append_only_triggers.sql` is applied. TRUNCATE and superusers are not covered. | Relying on convention only. |
+| Database triggers enforce append-only behavior on `fraud_predictions`, `model_versions`, and `etl_runs` (UPDATE/DELETE rejected); `audit_logs` rejects DELETE and permits UPDATE of `review_status` only | Row-level database enforcement supplements application-level append-only behavior. TRUNCATE and privileged owners/superusers who disable or drop triggers are not covered. | Relying on application convention only. |
 | `users.email` has a lower-case CHECK | Login lookup and the unique constraint cannot disagree about case. | Case-insensitive collation or a functional index (more moving parts). |
 | Soft delete via `deleted_at`; hard delete only when no row references the user | Foreign keys from `transactions`, notes, watchlist and `audit_logs` would otherwise break or erase the trail (README 5.13). | Blanket hard delete. |
 

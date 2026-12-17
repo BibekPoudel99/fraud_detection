@@ -82,16 +82,13 @@ def test_rejects_origin_with_path():
 
     assert "exact origins" in str(exc_info.value)
 
-
 def test_session_idle_timeout_defaults_to_1800():
     settings = make_settings()
-
     assert settings.session_idle_timeout_seconds == 1800
 
 
 def test_session_idle_timeout_accepts_minimum_value():
     settings = make_settings(session_idle_timeout_seconds=60)
-
     assert settings.session_idle_timeout_seconds == 60
 
 
@@ -103,8 +100,6 @@ def test_session_idle_timeout_rejects_values_below_minimum():
 def test_session_idle_timeout_rejects_zero():
     with pytest.raises(ValidationError):
         make_settings(session_idle_timeout_seconds=0)
-
-
 
 
 def test_session_settings_load_from_environment(monkeypatch):

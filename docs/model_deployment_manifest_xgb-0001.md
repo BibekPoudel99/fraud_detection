@@ -1,5 +1,6 @@
-# Model Deployment Manifest — xgb-0001
+# Historical Model Deployment Manifest - xgb-0001
 
+> Historical XGBoost deployment record. This is not the active runtime model. The verified active deployment is Random Forest `random-forest-v1.0.0`; see `API_CONTRACT.md` and `DEMO_RUNBOOK.md`.
 ## 1. Deployment identity
 
 | Field | Value |
