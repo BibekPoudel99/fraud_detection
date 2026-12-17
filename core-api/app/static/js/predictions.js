@@ -1,44 +1,13 @@
 
-/*
- * FraudGuard AI - Prediction Log
- * GET /api/predictions
- *
- * Expected API response:
- * {
- *   "items": [
- *     {
- *       "id": 1,
- *       "transaction_id": "TXN1001",
- *       "account": "ACC1001",
- *       "created_at": "2026-12-16T10:30:00",
- *       "source": "PAYSim",
- *       "tier": "HIGH",
- *       "model_score": 0.94,
- *       "review_status": "PENDING"
- *     }
- *   ],
- *   "total": 100,
- *   "page": 1,
- *   "page_size": 10,
- *   "total_pages": 10
- * }
- */
-
 "use strict";
 
-// Use true until the backend B1 endpoint is ready.
-// Change to false after the real API is available.
-const USE_MOCK_DATA = true;
-
 const PREDICTIONS_API = "/api/predictions";
-const MOCK_PREDICTIONS_URL = "/static/mock/predictions.json";
 
 const DEFAULT_PAGE_SIZE = 10;
 const ALLOWED_PAGE_SIZES = [10, 20, 50];
 
 const elements = {
     form: document.getElementById("predictionFilterForm"),
-
     from: document.getElementById("filterFrom"),
     to: document.getElementById("filterTo"),
     tier: document.getElementById("filterTier"),
@@ -46,17 +15,13 @@ const elements = {
     account: document.getElementById("filterAccount"),
     source: document.getElementById("filterSource"),
     reviewStatus: document.getElementById("filterReviewStatus"),
-
     clearFilters: document.getElementById("clearFilters"),
-
     loading: document.getElementById("predictionLoading"),
     error: document.getElementById("predictionError"),
     tableBody: document.getElementById("predictionTableBody"),
     resultCount: document.getElementById("predictionResultCount"),
-
     pageSize: document.getElementById("pageSize"),
     paginationInfo: document.getElementById("paginationInfo"),
-
     first: document.getElementById("firstPage"),
     previous: document.getElementById("previousPage"),
     next: document.getElementById("nextPage"),
@@ -64,17 +29,19 @@ const elements = {
 };
 
 let currentState = {
+    date_from: "",
+    date_to: "",
+    risk_tier: "",
+    transaction_id: "",
+    account: "",
+    source: "",
+    review_status: "",
     page: 1,
     pageSize: DEFAULT_PAGE_SIZE
 };
 
 let currentTotalPages = 1;
-let currentTotal = 0;
 let activeRequest = null;
-
-// --------------------------------------------------
-// URL query-string state
-// --------------------------------------------------
 
 function readStateFromURL() {
     const params = new URLSearchParams(window.location.search);
@@ -83,9 +50,9 @@ function readStateFromURL() {
     const pageSize = Number.parseInt(params.get("page_size"), 10);
 
     currentState = {
-        from: params.get("from") || "",
-        to: params.get("to") || "",
-        tier: params.get("tier") || "",
+        date_from: params.get("date_from") || "",
+        date_to: params.get("date_to") || "",
+        risk_tier: params.get("risk_tier") || "",
         transaction_id: params.get("transaction_id") || "",
         account: params.get("account") || "",
         source: params.get("source") || "",
@@ -98,13 +65,13 @@ function readStateFromURL() {
 }
 
 function populateFiltersFromState() {
-    elements.from.value = currentState.from || "";
-    elements.to.value = currentState.to || "";
-    elements.tier.value = currentState.tier || "";
-    elements.transaction.value = currentState.transaction_id || "";
-    elements.account.value = currentState.account || "";
-    elements.source.value = currentState.source || "";
-    elements.reviewStatus.value = currentState.review_status || "";
+    elements.from.value = currentState.date_from;
+    elements.to.value = currentState.date_to;
+    elements.tier.value = currentState.risk_tier;
+    elements.transaction.value = currentState.transaction_id;
+    elements.account.value = currentState.account;
+    elements.source.value = currentState.source;
+    elements.reviewStatus.value = currentState.review_status;
     elements.pageSize.value = String(currentState.pageSize);
 }
 
@@ -112,9 +79,9 @@ function updateURL() {
     const params = new URLSearchParams();
 
     const filterKeys = [
-        "from",
-        "to",
-        "tier",
+        "date_from",
+        "date_to",
+        "risk_tier",
         "transaction_id",
         "account",
         "source",
@@ -130,21 +97,18 @@ function updateURL() {
     params.set("page", String(currentState.page));
     params.set("page_size", String(currentState.pageSize));
 
-    const newURL =
-        `${window.location.pathname}?${params.toString()}`;
-
-    window.history.replaceState({}, "", newURL);
+    window.history.replaceState(
+        {},
+        "",
+        `${window.location.pathname}?${params.toString()}`
+    );
 }
-
-// --------------------------------------------------
-// Read filter form
-// --------------------------------------------------
 
 function getFiltersFromForm() {
     return {
-        from: elements.from.value,
-        to: elements.to.value,
-        tier: elements.tier.value,
+        date_from: elements.from.value,
+        date_to: elements.to.value,
+        risk_tier: elements.tier.value,
         transaction_id: elements.transaction.value.trim(),
         account: elements.account.value.trim(),
         source: elements.source.value,
@@ -153,16 +117,22 @@ function getFiltersFromForm() {
 }
 
 function validateFilters(filters) {
-    if (filters.from && filters.to && filters.from > filters.to) {
-        throw new Error(
-            "Date from cannot be later than date to."
-        );
+    if (
+        filters.date_from &&
+        filters.date_to &&
+        filters.date_from > filters.date_to
+    ) {
+        throw new Error("Date from cannot be later than date to.");
     }
 }
 
-// --------------------------------------------------
-// Loading, empty and error states
-// --------------------------------------------------
+function toUtcDateTime(date, endOfDay = false) {
+    if (!date) return "";
+
+    return endOfDay
+        ? `${date}T23:59:59.999999+00:00`
+        : `${date}T00:00:00+00:00`;
+}
 
 function showLoading() {
     elements.loading.hidden = false;
@@ -190,7 +160,7 @@ function showTableMessage(message) {
     const row = document.createElement("tr");
     const cell = document.createElement("td");
 
-    cell.colSpan = 7;
+    cell.colSpan = 8;
     cell.className = "prediction-empty";
     cell.textContent = message;
 
@@ -198,44 +168,36 @@ function showTableMessage(message) {
     elements.tableBody.appendChild(row);
 }
 
-// --------------------------------------------------
-// API request
-// --------------------------------------------------
-
 async function fetchPredictions() {
-    if (USE_MOCK_DATA) {
-        return fetchMockPredictions();
-    }
-
     const params = new URLSearchParams();
 
-    if (currentState.from) {
-        params.set("from", currentState.from);
+    if (currentState.date_from) {
+        params.set(
+            "date_from",
+            toUtcDateTime(currentState.date_from)
+        );
     }
 
-    if (currentState.to) {
-        params.set("to", currentState.to);
+    if (currentState.date_to) {
+        params.set(
+            "date_to",
+            toUtcDateTime(currentState.date_to, true)
+        );
     }
 
-    if (currentState.tier) {
-        params.set("tier", currentState.tier);
-    }
+    const filterKeys = [
+        "risk_tier",
+        "transaction_id",
+        "account",
+        "source",
+        "review_status"
+    ];
 
-    if (currentState.transaction_id) {
-        params.set("transaction_id", currentState.transaction_id);
-    }
-
-    if (currentState.account) {
-        params.set("account", currentState.account);
-    }
-
-    if (currentState.source) {
-        params.set("source", currentState.source);
-    }
-
-    if (currentState.review_status) {
-        params.set("review_status", currentState.review_status);
-    }
+    filterKeys.forEach(key => {
+        if (currentState[key]) {
+            params.set(key, currentState[key]);
+        }
+    });
 
     params.set("page", String(currentState.page));
     params.set("page_size", String(currentState.pageSize));
@@ -248,186 +210,105 @@ async function fetchPredictions() {
                 Accept: "application/json"
             },
             credentials: "same-origin",
-            signal: activeRequest?.signal
+            signal: activeRequest.signal
         }
     );
 
     if (!response.ok) {
+        if (response.status === 401) {
+            throw new Error("Please log in to view predictions.");
+        }
+
+        if (response.status === 403) {
+            throw new Error(
+                "You do not have permission to view predictions."
+            );
+        }
+
+        if (response.status === 422) {
+            const body = await response.json().catch(() => ({}));
+            throw new Error(
+                body.detail || "One or more filters are invalid."
+            );
+        }
+
         throw new Error(
-            response.status === 401
-                ? "Please log in to view predictions."
-                : response.status === 403
-                    ? "You do not have permission to view predictions."
-                    : `Unable to load predictions (HTTP ${response.status}).`
+            `Unable to load predictions (HTTP ${response.status}).`
         );
     }
 
     return response.json();
 }
 
-// --------------------------------------------------
-// Temporary mock data
-// The mock file is filtered and paginated in the browser.
-// The real API must do this on the server.
-// --------------------------------------------------
-
-async function fetchMockPredictions() {
-    const response = await fetch(MOCK_PREDICTIONS_URL, {
-        headers: { Accept: "application/json" },
-        signal: activeRequest?.signal
-    });
-
-    if (!response.ok) {
-        throw new Error(
-            "Unable to load mock prediction data. Check the mock JSON file."
-        );
-    }
-
-    const data = await response.json();
-
-    let records = Array.isArray(data)
-        ? data
-        : (data.items || []);
-
-    const filters = currentState;
-
-    records = records.filter(record => {
-        const recordDate = String(
-            record.created_at || record.date || ""
-        ).slice(0, 10);
-
-        if (filters.from && recordDate < filters.from) return false;
-        if (filters.to && recordDate > filters.to) return false;
-
-        if (
-            filters.tier &&
-            String(record.tier || "").toUpperCase() !== filters.tier
-        ) return false;
-
-        if (
-            filters.transaction_id &&
-            !String(record.transaction_id || "")
-                .toLowerCase()
-                .includes(filters.transaction_id.toLowerCase())
-        ) return false;
-
-        if (
-            filters.account &&
-            !String(record.account || "")
-                .toLowerCase()
-                .includes(filters.account.toLowerCase())
-        ) return false;
-
-        if (
-            filters.source &&
-            String(record.source || "").toUpperCase() !==
-                filters.source.toUpperCase()
-        ) return false;
-
-        if (
-            filters.review_status &&
-            String(record.review_status || "").toUpperCase() !==
-                filters.review_status
-        ) return false;
-
-        return true;
-    });
-
-    const total = records.length;
-    const totalPages = Math.max(
-        1,
-        Math.ceil(total / currentState.pageSize)
-    );
-
-    // Keep requested page within valid bounds.
-    currentState.page = Math.min(currentState.page, totalPages);
-
-    const start = (currentState.page - 1) * currentState.pageSize;
-    const items = records.slice(start, start + currentState.pageSize);
-
-    return {
-        items,
-        total,
-        page: currentState.page,
-        page_size: currentState.pageSize,
-        total_pages: totalPages
-    };
-}
-
-// --------------------------------------------------
-// Safe value formatting
-// --------------------------------------------------
-
 function formatDate(value) {
     if (!value) return "—";
 
     const date = new Date(value);
 
-    if (Number.isNaN(date.getTime())) {
-        return String(value);
-    }
-
-    return date.toLocaleString();
+    return Number.isNaN(date.getTime())
+        ? String(value)
+        : date.toLocaleString();
 }
 
-function formatModelScore(value) {
-    const score = Number(value);
+function formatAmount(value) {
+    const amount = Number(value);
 
-    if (!Number.isFinite(score)) return "—";
+    if (!Number.isFinite(amount)) return "—";
 
-    // API model_score is expected as a decimal from 0 to 1.
-    // If backend sends 94, it will be displayed as 94%.
-    const percentage = score <= 1 ? score * 100 : score;
-
-    return `${percentage.toFixed(1)}%`;
+    return amount.toLocaleString(undefined, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+    });
 }
 
-function normalizeTier(value) {
-    const tier = String(value || "").toUpperCase();
+function formatProbability(value) {
+    const probability = Number(value);
 
-    if (tier === "LOW" || tier === "MEDIUM" || tier === "HIGH") {
-        return tier;
-    }
+    if (!Number.isFinite(probability)) return "—";
 
-    return "UNKNOWN";
+    return `${(probability * 100).toFixed(2)}%`;
 }
 
 function createTierBadge(value) {
-    const tier = normalizeTier(value);
+    const tier = String(value || "").toUpperCase();
     const badge = document.createElement("span");
 
     badge.className = "prediction-tier";
 
-    if (tier === "LOW") {
-        badge.classList.add("tier-low");
-    } else if (tier === "MEDIUM") {
-        badge.classList.add("tier-medium");
-    } else if (tier === "HIGH") {
-        badge.classList.add("tier-high");
-    }
+    const labels = {
+        APPROVE: "Approve",
+        REVIEW: "Review",
+        HIGH_RISK: "High Risk"
+    };
 
-    // Text is always shown; colour is supplementary.
-    badge.textContent =
-        tier === "UNKNOWN"
-            ? "Unknown"
-            : tier.charAt(0) + tier.slice(1).toLowerCase();
+    const classes = {
+        APPROVE: "tier-low",
+        REVIEW: "tier-medium",
+        HIGH_RISK: "tier-high"
+    };
+
+    badge.classList.add(classes[tier] || "tier-unknown");
+    badge.textContent = labels[tier] || "Unknown";
 
     return badge;
 }
 
 function createReviewBadge(value) {
+    const status = String(value || "PENDING").toUpperCase();
     const badge = document.createElement("span");
 
     badge.className = "prediction-review";
-    badge.textContent = String(value || "Unknown")
-        .replaceAll("_", " ");
+
+    const labels = {
+        PENDING: "Pending",
+        CONFIRMED_FRAUD: "Confirmed Fraud",
+        FALSE_POSITIVE: "False Positive"
+    };
+
+    badge.textContent = labels[status] || status.replaceAll("_", " ");
 
     return badge;
 }
-
-// --------------------------------------------------
-// Render prediction table safely
-// --------------------------------------------------
 
 function renderPredictions(records) {
     elements.tableBody.replaceChildren();
@@ -441,28 +322,28 @@ function renderPredictions(records) {
         const row = document.createElement("tr");
 
         const transactionCell = document.createElement("td");
-        transactionCell.textContent =
-            String(record.transaction_id ?? "—");
+        transactionCell.textContent = record.transaction_id || "—";
 
-        const accountCell = document.createElement("td");
-        accountCell.textContent =
-            String(record.account ?? "—");
+        const typeCell = document.createElement("td");
+        typeCell.textContent = record.type || "—";
+
+        const amountCell = document.createElement("td");
+        amountCell.textContent = formatAmount(record.amount);
 
         const dateCell = document.createElement("td");
-        dateCell.textContent =
-            formatDate(record.created_at ?? record.date);
+        dateCell.textContent = formatDate(record.decision_written_at);
 
         const sourceCell = document.createElement("td");
-        sourceCell.textContent =
-            String(record.source ?? "—");
+        sourceCell.textContent = record.source || "—";
 
         const tierCell = document.createElement("td");
-        tierCell.appendChild(createTierBadge(record.tier));
+        tierCell.appendChild(createTierBadge(record.risk_tier));
 
-        const scoreCell = document.createElement("td");
-        scoreCell.className = "prediction-score";
-        scoreCell.textContent =
-            formatModelScore(record.model_score);
+        const probabilityCell = document.createElement("td");
+        probabilityCell.className = "prediction-score";
+        probabilityCell.textContent = formatProbability(
+            record.fraud_probability
+        );
 
         const reviewCell = document.createElement("td");
         reviewCell.appendChild(
@@ -471,11 +352,12 @@ function renderPredictions(records) {
 
         row.append(
             transactionCell,
-            accountCell,
+            typeCell,
+            amountCell,
             dateCell,
             sourceCell,
             tierCell,
-            scoreCell,
+            probabilityCell,
             reviewCell
         );
 
@@ -483,31 +365,21 @@ function renderPredictions(records) {
     });
 }
 
-// --------------------------------------------------
-// Pagination
-// --------------------------------------------------
-
 function updatePagination(data) {
-    currentTotal = Number(data.total ?? 0);
-
-    currentTotalPages = Math.max(
-        1,
-        Number(data.total_pages ?? 1)
-    );
-
+    const total = Number(data.total ?? 0);
     const page = Number(data.page ?? currentState.page);
 
+    currentTotalPages = Math.max(1, Number(data.pages ?? 1));
     currentState.page = page;
 
     elements.paginationInfo.textContent =
         `Page ${page} of ${currentTotalPages}`;
 
     elements.resultCount.textContent =
-        `${currentTotal} prediction record(s) found`;
+        `${total.toLocaleString()} prediction record(s) found`;
 
     elements.first.disabled = page <= 1;
     elements.previous.disabled = page <= 1;
-
     elements.next.disabled = page >= currentTotalPages;
     elements.last.disabled = page >= currentTotalPages;
 }
@@ -524,43 +396,14 @@ function goToPage(page) {
     loadPredictions();
 }
 
-elements.first.addEventListener("click", () => {
-    goToPage(1);
-});
-
-elements.previous.addEventListener("click", () => {
-    goToPage(currentState.page - 1);
-});
-
-elements.next.addEventListener("click", () => {
-    goToPage(currentState.page + 1);
-});
-
-elements.last.addEventListener("click", () => {
-    goToPage(currentTotalPages);
-});
-
-elements.pageSize.addEventListener("change", () => {
-    const size = Number(elements.pageSize.value);
-
-    if (!ALLOWED_PAGE_SIZES.includes(size)) return;
-
-    currentState.pageSize = size;
-    currentState.page = 1;
-
-    loadPredictions();
-});
-
-// --------------------------------------------------
-// Main load function
-// --------------------------------------------------
-
 async function loadPredictions() {
     if (activeRequest) {
         activeRequest.abort();
     }
 
     activeRequest = new AbortController();
+
+    const request = activeRequest;
 
     showLoading();
     clearError();
@@ -573,24 +416,22 @@ async function loadPredictions() {
     try {
         const data = await fetchPredictions();
 
-        if (activeRequest.signal.aborted) return;
+        if (request.signal.aborted) return;
 
-        const records = Array.isArray(data)
-            ? data
-            : (data.items || data.results || []);
+        const records = Array.isArray(data.items)
+            ? data.items
+            : [];
+
+        const pages = Number(data.pages ?? 1);
+
+        if (currentState.page > pages) {
+            currentState.page = pages;
+            await loadPredictions();
+            return;
+        }
 
         renderPredictions(records);
-        updatePagination(
-            Array.isArray(data)
-                ? {
-                    total: records.length,
-                    page: 1,
-                    total_pages: 1
-                }
-                : data
-        );
-
-        // Ensure URL reflects the final valid page.
+        updatePagination(data);
         updateURL();
 
     } catch (error) {
@@ -610,13 +451,11 @@ async function loadPredictions() {
         elements.last.disabled = true;
 
     } finally {
-        hideLoading();
+        if (activeRequest === request) {
+            hideLoading();
+        }
     }
 }
-
-// --------------------------------------------------
-// Apply filters
-// --------------------------------------------------
 
 elements.form.addEventListener("submit", event => {
     event.preventDefault();
@@ -638,38 +477,52 @@ elements.form.addEventListener("submit", event => {
     }
 });
 
-// --------------------------------------------------
-// Clear filters
-// --------------------------------------------------
-
 elements.clearFilters.addEventListener("click", () => {
     elements.form.reset();
 
     currentState = {
+        date_from: "",
+        date_to: "",
+        risk_tier: "",
+        transaction_id: "",
+        account: "",
+        source: "",
+        review_status: "",
         page: 1,
-        pageSize: Number(elements.pageSize.value) ||
-            DEFAULT_PAGE_SIZE
+        pageSize: Number(elements.pageSize.value) || DEFAULT_PAGE_SIZE
     };
 
     populateFiltersFromState();
     clearError();
-
     loadPredictions();
 });
 
-// --------------------------------------------------
-// Browser back and forward
-// --------------------------------------------------
+elements.first.addEventListener("click", () => goToPage(1));
+elements.previous.addEventListener("click", () =>
+    goToPage(currentState.page - 1)
+);
+elements.next.addEventListener("click", () =>
+    goToPage(currentState.page + 1)
+);
+elements.last.addEventListener("click", () =>
+    goToPage(currentTotalPages)
+);
+
+elements.pageSize.addEventListener("change", () => {
+    const size = Number(elements.pageSize.value);
+
+    if (!ALLOWED_PAGE_SIZES.includes(size)) return;
+
+    currentState.pageSize = size;
+    currentState.page = 1;
+    loadPredictions();
+});
 
 window.addEventListener("popstate", () => {
     readStateFromURL();
     populateFiltersFromState();
     loadPredictions();
 });
-
-// --------------------------------------------------
-// Initial page load
-// --------------------------------------------------
 
 readStateFromURL();
 populateFiltersFromState();

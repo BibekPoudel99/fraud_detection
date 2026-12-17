@@ -7,7 +7,7 @@
 
     <title>Live Dashboard | FraudGuard AI</title>
 
-    <link rel="stylesheet" href="./dashboard.css">
+    <link rel="stylesheet" href="/static/css/dashboard.css">
 
     <!-- Font Awesome -->
     <link rel="stylesheet"
@@ -16,7 +16,7 @@
 
 <body>
 
-<div class="app-container">
+<div class="app-container" data-page="dashboard">
 
     <!-- SIDEBAR -->
     <aside class="sidebar">
@@ -36,71 +36,57 @@
 
             <p class="menu-heading">MAIN MENU</p>
 
-            <a href="./admin.html" class="menu-link">
-                <i class="fas fa-house"></i>
-                <span>Home</span>
-            </a>
-
-            <a href="./transactions.html" class="menu-link">
-                <i class="fas fa-money-bill-transfer"></i>
-                <span>Transactions</span>
-            </a>
-
-            <a href="./alerts.html" class="menu-link">
-                <i class="fas fa-bell"></i>
-                <span>Fraud Alerts</span>
-            </a>
-
-            <a href="./dashboard.html" class="menu-link active">
+            <a href="/dashboard" class="menu-link active">
                 <i class="fas fa-chart-line"></i>
                 <span>Live Dashboard</span>
             </a>
 
-            <a href="./predictions.html" class="menu-link">
+            <a href="/analyst/predictions" class="menu-link">
                 <i class="fas fa-list"></i>
                 <span>Prediction Log</span>
             </a>
 
-            <a href="./review.html" class="menu-link">
+            <a href="/analyst/review" class="menu-link">
                 <i class="fas fa-magnifying-glass"></i>
                 <span>Review Queue</span>
             </a>
 
-            <a href="./watchlist.html" class="menu-link">
+            <a href="/watchlist" class="menu-link">
                 <i class="fas fa-eye"></i>
                 <span>Watchlist</span>
             </a>
 
             <p class="menu-heading">MANAGEMENT</p>
 
-            <a href="./reports.html" class="menu-link">
+            {% if current_user.role == 'admin' %}
+            <a href="/reports" class="menu-link">
                 <i class="fas fa-file-lines"></i>
                 <span>Reports</span>
             </a>
-
-            <a href="./settings.html" class="menu-link">
-                <i class="fas fa-gear"></i>
-                <span>Settings</span>
-            </a>
+            {% endif %}
 
         </div>
 
         <div class="sidebar-bottom">
             <div class="profile">
-                <div class="profile-avatar">A</div>
+                <div class="profile-avatar">
+                    {{ current_user.email[0]|upper }}
+                </div>
 
                 <div class="profile-info">
-                    <strong>Admin / Analyst</strong>
-                    <span>Monitoring Team</span>
+                    <strong>{{ current_user.email }}</strong>
+                    <span>{{ current_user.role|replace('_', ' ')|title }}</span>
                 </div>
 
                 <i class="fas fa-ellipsis"></i>
             </div>
 
-            <a href="./login.html" class="logout-link">
-                <i class="fas fa-right-from-bracket"></i>
-                Logout
-            </a>
+            <form action="/auth/logout" method="post">
+                <button type="submit" class="logout-link">
+                    <i class="fas fa-right-from-bracket"></i>
+                    Logout
+                </button>
+            </form>
         </div>
 
     </aside>
@@ -123,14 +109,16 @@
                     <span id="connectionDot"
                           class="status-dot reconnecting"></span>
 
-                    <span id="connectionStatus">Reconnecting</span>
+                    <span id="socketStatus">Connecting...</span>
                 </div>
 
                 <button class="notification-button" type="button">
                     <i class="fas fa-bell"></i>
                 </button>
 
-                <div class="top-avatar">A</div>
+                <div class="top-avatar">
+                    {{ current_user.email[0]|upper }}
+                </div>
 
             </div>
 
@@ -145,6 +133,10 @@
                     <h1>Transaction Monitoring</h1>
                     <p>Monitor incoming transaction predictions in real time.</p>
                 </div>
+
+                <p id="dashboardFeedDescription">
+                    Live predictions from the fraud detection system.
+                </p>
 
                 <span class="live-label">
                     <span class="live-pulse"></span>
@@ -164,80 +156,16 @@
             </div>
 
 
-            <!-- SESSION COUNTERS -->
-            <section class="metric-grid">
-
-                <div class="metric-card low-card">
-                    <div class="metric-icon">
-                        <i class="fas fa-check-circle"></i>
-                    </div>
-
-                    <p>LOW RISK</p>
-                    <h2 id="lowCount">0</h2>
-                    <span>Since this page opened</span>
-                </div>
-
-
-                <div class="metric-card review-card">
-                    <div class="metric-icon">
-                        <i class="fas fa-eye"></i>
-                    </div>
-
-                    <p>REVIEW</p>
-                    <h2 id="reviewCount">0</h2>
-                    <span>Since this page opened</span>
-                </div>
-
-
-                <div class="metric-card high-card">
-                    <div class="metric-icon">
-                        <i class="fas fa-triangle-exclamation"></i>
-                    </div>
-
-                    <p>HIGH RISK</p>
-                    <h2 id="highRiskCount">0</h2>
-                    <span>Since this page opened</span>
-                </div>
-
-            </section>
-
-
-            <!-- SYSTEM SUMMARY -->
             <section class="summary-section">
-
                 <div class="section-heading">
                     <div>
                         <h3>System Summary</h3>
-                        <p>Overall prediction statistics</p>
+                        <p>Statistics from persisted fraud predictions</p>
                     </div>
-
-                    <span id="summaryStatus">Waiting for API</span>
+                    <span id="dashboardState">Loading dashboard data...</span>
                 </div>
 
-                <div class="summary-grid">
-
-                    <div class="summary-item">
-                        <span>Total Predictions</span>
-                        <h2 id="totalPredictions">—</h2>
-                    </div>
-
-                    <div class="summary-item">
-                        <span>Low Risk</span>
-                        <h2 id="summaryLow">—</h2>
-                    </div>
-
-                    <div class="summary-item">
-                        <span>Review</span>
-                        <h2 id="summaryReview">—</h2>
-                    </div>
-
-                    <div class="summary-item">
-                        <span>High Risk</span>
-                        <h2 id="summaryHighRisk">—</h2>
-                    </div>
-
-                </div>
-
+                <div id="dashboardMetrics" class="summary-grid"></div>
             </section>
 
 
@@ -255,21 +183,6 @@
                         LIVE FEED
                     </span>
                 </div>
-
-
-                <div class="table-toolbar">
-
-                    <span id="predictionCount">0 predictions</span>
-
-                    <button type="button"
-                            id="clearSessionButton"
-                            class="clear-button">
-                        <i class="fas fa-trash"></i>
-                        Clear Session
-                    </button>
-
-                </div>
-
 
                 <div id="tableError"
                      class="table-message error-message"
@@ -291,16 +204,16 @@
                         <thead>
                             <tr>
                                 <th>Transaction ID</th>
-                                <th>Account ID</th>
-                                <th>Model Score</th>
-                                <th>Risk Tier</th>
                                 <th>Source</th>
+                                <th>Risk Tier</th>
+                                <th>Fraud Probability</th>
+                                <th>Model Version</th>
                                 <th>Date & Time</th>
                                 <th>Action</th>
                             </tr>
                         </thead>
 
-                        <tbody id="predictionTableBody">
+                        <tbody id="livePredictions">
                         </tbody>
 
                     </table>
@@ -308,7 +221,7 @@
                 </div>
 
                 <div class="table-footer">
-                    Showing latest 50 predictions received during this session.
+                    Showing up to 50 latest persisted predictions and incoming live predictions.
                 </div>
 
             </section>
@@ -321,7 +234,6 @@
 
 
 <!-- JavaScript -->
-<script type="module" src="./js/dashboard.js"></script>
-
+<script src="/static/js/app.js" defer></script>
 </body>
 </html>

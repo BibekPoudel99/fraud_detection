@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>FraudGuard AI | Register</title>
 
-    <link rel="stylesheet" href="auth.css">
+    <link rel="stylesheet" href="/static/css/auth.css">
     <link rel="stylesheet"
           href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
 </head>
@@ -28,20 +28,8 @@
 
         <form id="registerForm"
               data-auth-form="register"
-              data-auth-base="/_mock/auth"
+              data-auth-base="/auth"
               novalidate>
-
-            <div class="form-group">
-                <label for="name">Full Name</label>
-                <input type="text"
-                       id="name"
-                       name="name"
-                       placeholder="Enter your full name"
-                       autocomplete="name"
-                       required>
-                <small class="field-error" id="nameError"
-                       aria-live="polite"></small>
-            </div>
 
             <div class="form-group">
                 <label for="email">Email Address</label>
@@ -87,7 +75,7 @@
 
         <p class="auth-switch">
             Already have an account?
-            <a href="login.html">Sign In</a>
+            <a href="/login">Sign In</a>
         </p>
 
         <div class="auth-footer">
@@ -97,6 +85,6 @@
     </div>
 </div>
 
-<script src="auth.js" defer></script>
+<script src="/static/js/auth.js" defer></script>
 </body>
 </html>

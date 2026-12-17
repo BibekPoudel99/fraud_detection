@@ -7,7 +7,7 @@
 
     <title>FraudGuard AI | Customer Dashboard</title>
 
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="/static/css/prototype.css">
 
     <link rel="stylesheet"
         href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
@@ -434,10 +434,8 @@
                     placeholder="Search transaction ID...">
 
                 <select id="statusFilter">
-                    <option value="all">All Status</option>
-                    <option value="Successful">Successful</option>
-                    <option value="Pending">Pending</option>
-                    <option value="Flagged">Flagged</option>
+                    <option value="all">All Transactions</option>
+                    <option value="NOT_SCORED">Not Scored</option>
                 </select>
 
             </div>
@@ -555,6 +553,63 @@
 
         <br>
 
+
+                <!-- SUBMIT TRANSACTION -->
+        <section class="customer-panel" id="submit-transaction">
+
+            <h3>
+                <i class="fa-solid fa-money-bill-transfer"></i>
+                Submit a Transaction
+            </h3>
+
+            <form class="report-form" id="transactionForm">
+
+                <label>
+                    Transaction Type
+                    <select id="transactionType" required>
+                        <option value="">Select transaction type</option>
+                        <option value="TRANSFER">Transfer</option>
+                        <option value="CASH_OUT">Cash Out</option>
+                        <option value="CASH_IN">Cash In</option>
+                        <option value="PAYMENT">Payment</option>
+                        <option value="DEBIT">Debit</option>
+                    </select>
+                </label>
+
+                <label>
+                    Amount (NPR)
+                    <input
+                        type="number"
+                        id="transactionAmount"
+                        min="0.01"
+                        step="0.01"
+                        placeholder="Enter transaction amount"
+                        required
+                    >
+                </label>
+
+                <label>
+                    Destination Account
+                    <input
+                        type="text"
+                        id="transactionDestination"
+                        maxlength="64"
+                        placeholder="Enter destination account"
+                        required
+                    >
+                </label>
+
+                <button type="submit" class="primary-btn">
+                    <i class="fa-solid fa-paper-plane"></i>
+                    Submit Transaction
+                </button>
+
+                <p id="transactionMessage" aria-live="polite"></p>
+
+            </form>
+
+        </section>
+
         <!-- PROFILE -->
         <section class="customer-panel" id="profile">
 
@@ -598,7 +653,7 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-<script src="customer.js"></script>
+<script src="/static/js/customer.js"></script>
 
 </body>
 </html>

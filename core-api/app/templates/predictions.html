@@ -1,3 +1,6 @@
+{% extends "base.html" %}
+
+{% block content %}
 
 <div class="predictions-page">
 
@@ -73,11 +76,11 @@
 
                 <div class="prediction-field">
                     <label for="filterTier">Risk tier</label>
-                    <select id="filterTier" name="tier">
+                    <select id="filterTier" name="risk_tier">
                         <option value="">All tiers</option>
-                        <option value="LOW">Low</option>
-                        <option value="MEDIUM">Medium</option>
-                        <option value="HIGH">High</option>
+                        <option value="APPROVE">Approve</option>
+                        <option value="REVIEW">Review</option>
+                        <option value="HIGH_RISK">High Risk</option>
                     </select>
                 </div>
 
@@ -96,28 +99,26 @@
                            id="filterAccount"
                            name="account"
                            maxlength="128"
-                           placeholder="Search account">
+                           placeholder="Search origin or destination account">
                 </div>
 
                 <div class="prediction-field">
                     <label for="filterSource">Source</label>
                     <select id="filterSource" name="source">
                         <option value="">All sources</option>
-                        <option value="PAYSim">PAYSim</option>
-                        <option value="MANUAL">Manual</option>
-                        <option value="API">API</option>
+                        <option value="replay">Replay</option>
+                        <option value="batch_upload">Batch Upload</option>
+                        <option value="customer_submit">Customer Submission</option>
                     </select>
                 </div>
 
                 <div class="prediction-field">
                     <label for="filterReviewStatus">Review status</label>
-                    <select id="filterReviewStatus"
-                            name="review_status">
+                    <select id="filterReviewStatus" name="review_status">
                         <option value="">All statuses</option>
                         <option value="PENDING">Pending</option>
-                        <option value="REVIEWED">Reviewed</option>
-                        <option value="CONFIRMED">Confirmed</option>
-                        <option value="DISMISSED">Dismissed</option>
+                        <option value="CONFIRMED_FRAUD">Confirmed Fraud</option>
+                        <option value="FALSE_POSITIVE">False Positive</option>
                     </select>
                 </div>
 
@@ -151,20 +152,21 @@
 
             <table class="prediction-table">
                 <thead>
-                    <tr>
+                   <tr>
                         <th>Transaction ID</th>
-                        <th>Account</th>
+                        <th>Type</th>
+                        <th>Amount</th>
                         <th>Date</th>
                         <th>Source</th>
                         <th>Risk Tier</th>
-                        <th>Model Score</th>
+                        <th>Fraud Probability</th>
                         <th>Review Status</th>
                     </tr>
                 </thead>
 
                 <tbody id="predictionTableBody">
                     <tr>
-                        <td colspan="7" class="prediction-empty">
+                        <td colspan="8" class="prediction-empty">
                             Loading prediction records...
                         </td>
                     </tr>
@@ -517,6 +519,5 @@
     }
 </style>
 
-<script src="{{ url_for('static', filename='js/predictions.js') }}" defer></script>
-
+<script src="/static/js/predictions.js" defer></script>
 {% endblock %}
