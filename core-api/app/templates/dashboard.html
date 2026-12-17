@@ -1,22 +1,239 @@
-{% extends "base.html" %}
-{% block title %}Live dashboard · Fraud Monitor{% endblock %}
-{% block content %}
-<section data-page="dashboard">
-  <h1 class="page-title">Live prediction dashboard</h1>
-  <p id="dashboardFeedDescription" class="muted">New PaySim decisions are pushed to this page when persisted.</p>
-  {% include "partials/disclaimer.html" %}
-  <p id="socketStatus" role="status" aria-live="polite">Connecting to live feed…</p>
-  <div id="dashboardMetrics" class="grid" aria-live="polite"></div>
-  <section class="panel">
-    <h2>Latest predictions</h2>
-    <p id="dashboardState" class="muted" aria-live="polite">Loading summary…</p>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Transaction</th><th>Source</th><th>Tier</th><th>Model score</th><th>Model</th><th>Written</th><th>Action</th></tr></thead>
-        <tbody id="livePredictions"><tr><td class="empty" colspan="7">No live predictions yet.</td></tr></tbody>
-      </table>
-    </div>
-  </section>
-</section>
-{% endblock %}
-{% block scripts %}{% if mock_feed | default(false) %}<script src="/static/js/dev_feed.js" defer></script>{% endif %}{% endblock %}
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Live Dashboard | FraudGuard AI</title>
+
+    <link rel="stylesheet" href="/static/css/dashboard.css">
+
+    <!-- Font Awesome -->
+    <link rel="stylesheet"
+          href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+</head>
+
+<body>
+
+<div class="app-container" data-page="dashboard">
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+
+        <div class="brand">
+            <div class="brand-icon">
+                <i class="fas fa-shield-halved"></i>
+            </div>
+
+            <div>
+                <h2>FraudGuard</h2>
+                <span>AI MONITORING</span>
+            </div>
+        </div>
+
+        <div class="sidebar-menu">
+
+            <p class="menu-heading">MAIN MENU</p>
+
+            <a href="/dashboard" class="menu-link active">
+                <i class="fas fa-chart-line"></i>
+                <span>Live Dashboard</span>
+            </a>
+
+            <a href="/analyst/predictions" class="menu-link">
+                <i class="fas fa-list"></i>
+                <span>Prediction Log</span>
+            </a>
+
+            <a href="/analyst/review" class="menu-link">
+                <i class="fas fa-magnifying-glass"></i>
+                <span>Review Queue</span>
+            </a>
+
+            <a href="/watchlist" class="menu-link">
+                <i class="fas fa-eye"></i>
+                <span>Watchlist</span>
+            </a>
+
+            <p class="menu-heading">MANAGEMENT</p>
+
+            {% if current_user.role == 'admin' %}
+            <a href="/reports" class="menu-link">
+                <i class="fas fa-file-lines"></i>
+                <span>Reports</span>
+            </a>
+            {% endif %}
+
+        </div>
+
+        <div class="sidebar-bottom">
+            <div class="profile">
+                <div class="profile-avatar">
+                    {{ current_user.email[0]|upper }}
+                </div>
+
+                <div class="profile-info">
+                    <strong>{{ current_user.email }}</strong>
+                    <span>{{ current_user.role|replace('_', ' ')|title }}</span>
+                </div>
+
+                <i class="fas fa-ellipsis"></i>
+            </div>
+
+            <form action="/auth/logout" method="post">
+                <button type="submit" class="logout-link">
+                    <i class="fas fa-right-from-bracket"></i>
+                    Logout
+                </button>
+            </form>
+        </div>
+
+    </aside>
+
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+
+        <!-- TOPBAR -->
+        <header class="topbar">
+
+            <div>
+                <h2>Live Dashboard</h2>
+                <p>Real-time financial fraud monitoring</p>
+            </div>
+
+            <div class="topbar-right">
+
+                <div class="connection-box">
+                    <span id="connectionDot"
+                          class="status-dot reconnecting"></span>
+
+                    <span id="socketStatus">Connecting...</span>
+                </div>
+
+                <button class="notification-button" type="button">
+                    <i class="fas fa-bell"></i>
+                </button>
+
+                <div class="top-avatar">
+                    {{ current_user.email[0]|upper }}
+                </div>
+
+            </div>
+
+        </header>
+
+
+        <!-- DASHBOARD BODY -->
+        <div class="dashboard-content">
+
+            <div class="page-heading">
+                <div>
+                    <h1>Transaction Monitoring</h1>
+                    <p>Monitor incoming transaction predictions in real time.</p>
+                </div>
+
+                <p id="dashboardFeedDescription">
+                    Live predictions from the fraud detection system.
+                </p>
+
+                <span class="live-label">
+                    <span class="live-pulse"></span>
+                    LIVE MONITORING
+                </span>
+            </div>
+
+
+            <!-- DISCLAIMER -->
+            <div class="disclaimer">
+                <i class="fas fa-circle-info"></i>
+
+                <p>
+                    A model assessment is not proof of fraud.
+                    Review suspicious transactions before taking action.
+                </p>
+            </div>
+
+
+            <section class="summary-section">
+                <div class="section-heading">
+                    <div>
+                        <h3>System Summary</h3>
+                        <p>Statistics from persisted fraud predictions</p>
+                    </div>
+                    <span id="dashboardState">Loading dashboard data...</span>
+                </div>
+
+                <div id="dashboardMetrics" class="summary-grid"></div>
+            </section>
+
+
+            <!-- LIVE PREDICTIONS TABLE -->
+            <section class="prediction-section">
+
+                <div class="section-heading">
+                    <div>
+                        <h3>Live Predictions</h3>
+                        <p>Latest incoming transaction assessments</p>
+                    </div>
+
+                    <span class="live-label">
+                        <span class="live-pulse"></span>
+                        LIVE FEED
+                    </span>
+                </div>
+
+                <div id="tableError"
+                     class="table-message error-message"
+                     hidden>
+                </div>
+
+
+                <div id="emptyState" class="empty-state" hidden>
+                    <i class="fas fa-satellite-dish"></i>
+                    <h3>Waiting for predictions</h3>
+                    <p>New transaction predictions will appear here.</p>
+                </div>
+
+
+                <div class="table-wrapper">
+
+                    <table class="prediction-table">
+
+                        <thead>
+                            <tr>
+                                <th>Transaction ID</th>
+                                <th>Source</th>
+                                <th>Risk Tier</th>
+                                <th>Fraud Probability</th>
+                                <th>Model Version</th>
+                                <th>Date & Time</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+
+                        <tbody id="livePredictions">
+                        </tbody>
+
+                    </table>
+
+                </div>
+
+                <div class="table-footer">
+                    Showing up to 50 latest persisted predictions and incoming live predictions.
+                </div>
+
+            </section>
+
+        </div>
+
+    </main>
+
+</div>
+
+
+<!-- JavaScript -->
+<script src="/static/js/app.js" defer></script>
+</body>
+</html>

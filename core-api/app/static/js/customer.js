@@ -1,70 +1,22 @@
 
-// ========================================
-// FRAUDGUARD AI - CUSTOMER DASHBOARD
-// ========================================
-
-// Sample data for frontend demonstration only.
-
-const customerTransactions = [
-    {
-        id: "TXN1001",
-        date: "2026-12-12",
-        amount: 15000,
-        type: "Online Payment",
-        status: "Successful",
-        risk: 8
-    },
-    {
-        id: "TXN1002",
-        date: "2026-12-11",
-        amount: 25000,
-        type: "Bank Transfer",
-        status: "Successful",
-        risk: 12
-    },
-    {
-        id: "TXN1005",
-        date: "2026-12-10",
-        amount: 85000,
-        type: "Online Transfer",
-        status: "Flagged",
-        risk: 96
-    },
-    {
-        id: "TXN1008",
-        date: "2026-12-09",
-        amount: 5000,
-        type: "Mobile Payment",
-        status: "Pending",
-        risk: 45
-    },
-    {
-        id: "TXN1010",
-        date: "2026-12-08",
-        amount: 12000,
-        type: "Bank Transfer",
-        status: "Successful",
-        risk: 10
-    },
-    {
-        id: "TXN1012",
-        date: "2026-12-07",
-        amount: 45000,
-        type: "Online Transfer",
-        status: "Pending",
-        risk: 78
-    }
-];
-
-// ========================================
-// DISPLAY TRANSACTIONS
-// ========================================
-
 const customerTable = document.getElementById("customerTable");
+const searchInput = document.getElementById("searchInput");
+const statusFilter = document.getElementById("statusFilter");
+
+let customerTransactions = [];
+
+function escapeHTML(value) {
+    return String(value ?? "").replace(/[&<>"']/g, char => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    })[char]);
+}
 
 function displayCustomerTransactions(data) {
-
-    if (data.length === 0) {
+    if (!data.length) {
         customerTable.innerHTML = `
             <tr>
                 <td colspan="6" style="text-align:center;padding:25px;">
@@ -76,52 +28,38 @@ function displayCustomerTransactions(data) {
     }
 
     customerTable.innerHTML = data.map(item => {
-
-        let badge = "success";
-
-        if (item.status === "Pending") badge = "pending";
-        if (item.status === "Flagged") badge = "alert";
+        const date = item.created_at
+            ? new Date(item.created_at).toLocaleString()
+            : "—";
 
         return `
             <tr>
-                <td>${item.id}</td>
-                <td>${item.date}</td>
-                <td>NPR ${item.amount.toLocaleString("en-IN")}</td>
-                <td>${item.type}</td>
+                <td>${escapeHTML(item.transaction_id)}</td>
+                <td>${escapeHTML(date)}</td>
+                <td>NPR ${Number(item.amount).toLocaleString("en-IN")}</td>
+                <td>${escapeHTML(item.type)}</td>
                 <td>
-                    <span class="status-badge ${badge}">
-                        ${item.status}
+                    <span class="status-badge pending">
+                        Not scored
                     </span>
                 </td>
-                <td>${item.risk}%</td>
+                <td>—</td>
             </tr>
         `;
-
     }).join("");
 }
 
-displayCustomerTransactions(customerTransactions);
-
-
-// ========================================
-// SEARCH AND FILTER
-// ========================================
-
-const searchInput = document.getElementById("searchInput");
-const statusFilter = document.getElementById("statusFilter");
-
 function filterCustomerTransactions() {
-
-    const search = searchInput.value.toLowerCase();
+    const search = searchInput.value.trim().toLowerCase();
     const status = statusFilter.value;
 
     const filtered = customerTransactions.filter(item => {
-
-        const matchesSearch =
-            item.id.toLowerCase().includes(search);
+        const matchesSearch = item.transaction_id
+            .toLowerCase()
+            .includes(search);
 
         const matchesStatus =
-            status === "all" || item.status === status;
+            status === "all" || item.scoring_status === status;
 
         return matchesSearch && matchesStatus;
     });
@@ -129,9 +67,59 @@ function filterCustomerTransactions() {
     displayCustomerTransactions(filtered);
 }
 
+async function loadCustomerTransactions() {
+    customerTable.innerHTML = `
+        <tr>
+            <td colspan="6" style="text-align:center;padding:25px;">
+                Loading transactions...
+            </td>
+        </tr>
+    `;
+
+    try {
+        const response = await fetch(
+            "/api/transactions/mine?limit=100&offset=0",
+            {
+                method: "GET",
+                credentials: "same-origin",
+                headers: {
+                    "Accept": "application/json"
+                }
+            }
+        );
+
+        if (response.status === 401) {
+            window.location.href = "/login";
+            return;
+        }
+
+        if (!response.ok) {
+            throw new Error(`Request failed: ${response.status}`);
+        }
+
+        const result = await response.json();
+
+        customerTransactions = result.items ?? [];
+
+        filterCustomerTransactions();
+
+    } catch (error) {
+        console.error("Failed to load customer transactions:", error);
+
+        customerTable.innerHTML = `
+            <tr>
+                <td colspan="6" style="text-align:center;padding:25px;">
+                    Unable to load transactions. Please try again later.
+                </td>
+            </tr>
+        `;
+    }
+}
+
 searchInput.addEventListener("input", filterCustomerTransactions);
 statusFilter.addEventListener("change", filterCustomerTransactions);
 
+loadCustomerTransactions();
 
 // ========================================
 // TRANSACTION ACTIVITY CHART
@@ -274,15 +262,98 @@ document.getElementById("reportForm").addEventListener("submit", function(event)
 // LOGOUT
 // ========================================
 
-document.getElementById("logoutBtn").addEventListener("click", function(event) {
+const logoutBtn = document.getElementById("logoutBtn");
 
+logoutBtn.addEventListener("click", async (event) => {
     event.preventDefault();
 
-    if (confirm("Are you sure you want to logout?")) {
-
-        // Replace with POST /auth/logout when Flask is connected.
-        window.location.href = "login.html";
-
+    if (!confirm("Are you sure you want to logout?")) {
+        return;
     }
 
+    logoutBtn.disabled = true;
+
+    try {
+        const response = await fetch("/auth/logout", {
+            method: "POST",
+            credentials: "same-origin"
+        });
+
+        if (!response.ok) {
+            throw new Error(`Logout failed: ${response.status}`);
+        }
+
+        window.location.href = "/login";
+
+    } catch (error) {
+        console.error("Logout failed:", error);
+        alert("Unable to log out. Please try again.");
+        logoutBtn.disabled = false;
+    }
+});
+// ========================================
+// CUSTOMER TRANSACTION SUBMISSION
+// ========================================
+
+const transactionForm = document.getElementById("transactionForm");
+const transactionMessage = document.getElementById("transactionMessage");
+
+transactionForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+
+    const submitButton = transactionForm.querySelector(
+        'button[type="submit"]'
+    );
+
+    const payload = {
+        type: document.getElementById("transactionType").value,
+        amount: Number(
+            document.getElementById("transactionAmount").value
+        ),
+        name_dest: document.getElementById(
+            "transactionDestination"
+        ).value.trim()
+    };
+
+    transactionMessage.textContent = "Submitting transaction...";
+    transactionMessage.style.color = "#94a3b8";
+    submitButton.disabled = true;
+
+    try {
+        const response = await fetch("/api/transactions", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+                "Content-Type": "application/json",
+                "Accept": "application/json"
+            },
+            body: JSON.stringify(payload)
+        });
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                result.detail || `Request failed: ${response.status}`
+            );
+        }
+
+        transactionMessage.textContent =
+            "Transaction submitted successfully. It has not been fraud-scored.";
+        transactionMessage.style.color = "#10b981";
+
+        transactionForm.reset();
+
+        await loadCustomerTransactions();
+
+    } catch (error) {
+        console.error("Transaction submission failed:", error);
+
+        transactionMessage.textContent =
+            error.message || "Unable to submit transaction.";
+        transactionMessage.style.color = "#ef4444";
+
+    } finally {
+        submitButton.disabled = false;
+    }
 });

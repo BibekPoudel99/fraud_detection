@@ -93,15 +93,18 @@ document.querySelectorAll("[data-auth-form]").forEach(form => {
             const data = await response.json();
 
             if (response.ok) {
-                if (data.redirect) {
+                if (action === "register") {
+                    window.location.assign("/login?registered=1");
+                } else if (data.redirect) {
                     window.location.assign(data.redirect);
                 } else {
                     message.textContent = "Invalid server response.";
                 }
             } else if (response.status === 409) {
-                showError(email, data.message || "Email already exists.");
+                showError(email, data.detail || "Email already exists.");
             } else if (response.status === 422) {
                 const detail = data.detail;
+
                 if (Array.isArray(detail)) {
                     const field = detail.at(-1)?.loc?.at(-1);
                     const input = form.querySelector(`[name="${field}"]`);
@@ -112,14 +115,13 @@ document.querySelectorAll("[data-auth-form]").forEach(form => {
                         message.textContent = "Please check your information.";
                     }
                 } else {
-                    message.textContent = "Please check your information.";
+                    message.textContent = detail || "Please check your information.";
                 }
             } else if (response.status === 401) {
-                message.textContent =
-                    data.message || "Invalid email or password.";
+                message.textContent = data.detail || "Invalid email or password.";
             } else {
                 message.textContent =
-                    "Something went wrong. Please try again.";
+                    data.detail || "Something went wrong. Please try again.";
             }
 
         } catch (error) {

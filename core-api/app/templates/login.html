@@ -1,22 +1,94 @@
-{% extends "base.html" %}
-{% block title %}Sign in · Fraud Monitor{% endblock %}
-{% block content %}
-<section class="panel" style="max-width: 32rem; margin: 3rem auto;">
-  <h1 class="page-title">Sign in</h1>
-  <p class="muted">Access the workspace for your account role.</p>
-  <form id="loginForm" data-auth-form="login" class="form-grid" novalidate>
-    <label class="field" for="loginEmail">Email
-      <input id="loginEmail" name="email" type="email" autocomplete="username" required>
-      <span class="muted" id="loginEmailError" aria-live="polite"></span>
-    </label>
-    <label class="field" for="loginPassword">Password
-      <input id="loginPassword" name="password" type="password"
-             autocomplete="current-password" required>
-      <span class="muted" id="loginPasswordError" aria-live="polite"></span>
-    </label>
-    <p id="formMessage" role="status" aria-live="polite"></p>
-    <button type="submit">Sign in</button>
-  </form>
-  <p>New here? <a href="/register">Create a customer account</a>.</p>
-</section>
-{% endblock %}
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FraudGuard AI | Login</title>
+
+    <link rel="stylesheet" href="/static/css/auth.css">
+    <link rel="stylesheet"
+          href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+</head>
+<body>
+
+<div class="auth-page">
+
+    <div class="auth-card">
+
+        <div class="brand">
+            <i class="fa-solid fa-shield-halved"></i>
+            <span>FraudGuard <b>AI</b></span>
+        </div>
+
+        <div class="auth-heading">
+            <h1>Welcome Back</h1>
+            <p>Sign in to access your fraud monitoring dashboard.</p>
+        </div>
+
+        <form id="loginForm"
+              method="post"
+              action="/auth/login"
+              data-auth-form="login"
+              data-auth-base="/auth"
+              novalidate>
+
+            <div class="form-group">
+                <label for="email">Email Address</label>
+                <input type="email"
+                       id="email"
+                       name="email"
+                       placeholder="Enter your email"
+                       autocomplete="username"
+                       required>
+                <small class="field-error" id="emailError"
+                       aria-live="polite"></small>
+            </div>
+
+            <div class="form-group">
+                <label for="password">Password</label>
+
+                <div class="password-box">
+                    <input type="password"
+                           id="password"
+                           name="password"
+                           placeholder="Enter your password"
+                           autocomplete="current-password"
+                           required>
+                    <button type="button"
+                            class="toggle-password"
+                            aria-label="Show password"
+                            aria-pressed="false">
+                        <i class="fa-solid fa-eye"></i>
+                    </button>
+                </div>
+
+                <small class="field-error" id="passwordError"
+                       aria-live="polite"></small>
+            </div>
+
+            <div class="form-message" id="formMessage"
+                 aria-live="polite" role="status"></div>
+
+            <button type="submit" class="auth-button">
+                Sign In <i class="fa-solid fa-arrow-right"></i>
+            </button>
+
+        </form>
+
+        <p class="auth-switch">
+            Don't have an account?
+            <a href="/register">Create Account</a>
+        </p>
+
+        <div class="auth-footer">
+            FraudGuard AI © 2026
+        </div>
+
+    </div>
+
+</div>
+
+<script src="/static/js/auth.js" defer></script>
+</body>
+</html>

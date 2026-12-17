@@ -1,36 +1,591 @@
-{% extends "base.html" %}
-{% block title %}Investigation notes · Fraud Monitor{% endblock %}
-{% block content %}
-<section data-page="notes">
-  <h1 class="page-title">Investigation notes</h1>
-  <section class="panel">
-    <h2>Create a note</h2>
-    <form id="noteCreateForm" class="form-grid">
-      <label class="field">Transaction ID <input name="transaction_id" maxlength="64" required></label>
-      <label class="field">Note <textarea name="body" maxlength="5000" required></textarea></label>
-      <button type="submit">Save note</button>
-    </form>
-  </section>
-  <section class="panel">
-    <h2>Search notes</h2>
-    <form id="noteFilters" class="toolbar">
-      <label class="field">Text <input name="q" type="search" maxlength="200"></label>
-      <label class="field">Transaction ID <input name="transaction_id" maxlength="64"></label>
-      {% if current_user.role == 'admin' %}
-      <label class="field">Author email <input name="author_email" type="email" maxlength="254"></label>
-      {% endif %}
-      <button type="submit">Search</button>
-    </form>
-    <p id="notesState" role="status" aria-live="polite">Loading notes…</p>
-    <div class="table-wrap"><table><thead><tr><th>Transaction</th><th>Note</th>{% if current_user.role == 'admin' %}<th>Author</th>{% endif %}<th>Updated</th><th>Actions</th></tr></thead><tbody id="noteRows"></tbody></table></div>
-    <div class="pagination"><span id="notePageInfo"></span><div class="inline-actions"><button id="notePrevious" class="secondary" type="button">Previous</button><button id="noteNext" type="button">Next</button></div></div>
-  </section>
-  <dialog id="noteEditDialog">
-    <form id="noteEditForm" method="dialog" class="panel">
-      <h2>Edit note</h2>
-      <label class="field">Note <textarea name="body" maxlength="5000" required></textarea></label>
-      <div class="inline-actions"><button type="submit">Save changes</button><button id="cancelNoteEdit" class="secondary" type="button">Cancel</button></div>
-    </form>
-  </dialog>
-</section>
-{% endblock %}
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Transaction Notes | FraudGuard AI</title>
+
+    <link rel="stylesheet" href="/static/css/prototype.css">
+
+    <link rel="stylesheet"
+          href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+
+    <style>
+        .notes-page {
+            padding: 24px;
+            color: #e5e7eb;
+        }
+
+        .notes-heading {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 15px;
+            margin-bottom: 25px;
+        }
+
+        .notes-heading h1 {
+            margin: 0 0 7px;
+            font-size: 25px;
+        }
+
+        .notes-heading p {
+            color: #94a3b8;
+            margin: 0;
+        }
+
+        .notes-card {
+            background: #111c2e;
+            border: 1px solid #26364d;
+            border-radius: 12px;
+            padding: 22px;
+            margin-bottom: 22px;
+        }
+
+        .notes-card h3 {
+            margin-top: 0;
+            margin-bottom: 18px;
+        }
+
+        .notes-form-grid {
+            display: grid;
+            grid-template-columns: 1fr 2fr;
+            gap: 18px;
+        }
+
+        .notes-field {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin-bottom: 16px;
+        }
+
+        .notes-field label {
+            color: #cbd5e1;
+            font-size: 14px;
+            font-weight: 600;
+        }
+
+        .notes-field input,
+        .notes-field textarea,
+        .notes-filter input {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #334155;
+            border-radius: 7px;
+            background: #0b1220;
+            color: #f8fafc;
+            font: inherit;
+            outline: none;
+        }
+
+        .notes-field input:focus,
+        .notes-field textarea:focus,
+        .notes-filter input:focus {
+            border-color: #38bdf8;
+        }
+
+        .notes-field textarea {
+            min-height: 115px;
+            resize: vertical;
+        }
+
+        .notes-field small {
+            color: #94a3b8;
+        }
+
+        .notes-actions {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .notes-btn {
+            border: 0;
+            border-radius: 7px;
+            padding: 10px 16px;
+            cursor: pointer;
+            font-weight: 600;
+            color: white;
+        }
+
+        .notes-btn:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+        }
+
+        .notes-primary {
+            background: #2563eb;
+        }
+
+        .notes-secondary {
+            background: #475569;
+        }
+
+        .notes-edit {
+            background: #0369a1;
+        }
+
+        .notes-delete {
+            background: #b91c1c;
+        }
+
+        .notes-filter {
+            display: grid;
+            grid-template-columns: 2fr 1fr 1fr auto;
+            gap: 12px;
+            margin-bottom: 18px;
+        }
+
+        .notes-filter.admin-filter {
+            grid-template-columns: 2fr 1fr 1fr 1fr auto;
+        }
+
+        .notes-table-wrap {
+            width: 100%;
+            overflow-x: auto;
+        }
+
+        .notes-table {
+            width: 100%;
+            border-collapse: collapse;
+            min-width: 700px;
+        }
+
+        .notes-table th,
+        .notes-table td {
+            text-align: left;
+            padding: 14px 12px;
+            border-bottom: 1px solid #26364d;
+            vertical-align: top;
+        }
+
+        .notes-table th {
+            color: #94a3b8;
+            font-size: 13px;
+            text-transform: uppercase;
+        }
+
+        .notes-table td {
+            color: #e2e8f0;
+            font-size: 14px;
+        }
+
+        .note-text-cell {
+            max-width: 350px;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+
+        .note-row-actions {
+            display: flex;
+            gap: 7px;
+        }
+
+        .note-row-actions button {
+            border: 0;
+            border-radius: 5px;
+            color: white;
+            padding: 7px 10px;
+            cursor: pointer;
+        }
+
+        .notes-message {
+            display: none;
+            padding: 12px 15px;
+            border-radius: 7px;
+            margin-bottom: 16px;
+            font-size: 14px;
+        }
+
+        .notes-message.success {
+            display: block;
+            background: #064e3b;
+            color: #a7f3d0;
+        }
+
+        .notes-message.error {
+            display: block;
+            background: #7f1d1d;
+            color: #fecaca;
+        }
+
+        .notes-empty {
+            text-align: center;
+            padding: 30px !important;
+            color: #94a3b8 !important;
+        }
+
+        .notes-pagination {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+            margin-top: 20px;
+        }
+
+        .notes-pagination p {
+            color: #94a3b8;
+            font-size: 14px;
+        }
+
+        .notes-modal {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 1000;
+            background: rgba(0, 0, 0, 0.75);
+            justify-content: center;
+            align-items: center;
+            padding: 15px;
+        }
+
+        .notes-modal.open {
+            display: flex;
+        }
+
+        .notes-modal-content {
+            width: 100%;
+            max-width: 550px;
+            background: #111c2e;
+            border: 1px solid #334155;
+            border-radius: 12px;
+            padding: 24px;
+        }
+
+        .notes-modal-content h3 {
+            margin-top: 0;
+        }
+
+        @media (max-width: 900px) {
+            .notes-filter,
+            .notes-filter.admin-filter {
+                grid-template-columns: 1fr 1fr;
+            }
+        }
+
+        @media (max-width: 600px) {
+            .notes-page {
+                padding: 12px;
+            }
+
+            .notes-form-grid,
+            .notes-filter,
+            .notes-filter.admin-filter {
+                grid-template-columns: 1fr;
+            }
+
+            .notes-card {
+                padding: 15px;
+            }
+
+            .notes-heading h1 {
+                font-size: 21px;
+            }
+        }
+    </style>
+</head>
+
+<!-- Set data-role="admin" when an authenticated admin views this page.
+     Set data-role="fraud_analyst" for an analyst. -->
+<body data-role="fraud_analyst">
+
+<div class="app">
+
+    <!-- Sidebar -->
+    <aside class="sidebar">
+
+        <div class="brand">
+            <i class="fa-solid fa-shield-halved"></i>
+            <span>FraudGuard <b>AI</b></span>
+        </div>
+
+        <p class="menu-label">MAIN MENU</p>
+
+        <a href="analyst.html" class="nav-link">
+            <i class="fa-solid fa-chart-line"></i>
+            Dashboard
+        </a>
+
+        <a href="#" class="nav-link">
+            <i class="fa-solid fa-money-bill-transfer"></i>
+            Transactions
+        </a>
+
+        <a href="#" class="nav-link">
+            <i class="fa-solid fa-bell"></i>
+            Fraud Alerts
+        </a>
+
+        <a href="notes.html" class="nav-link active">
+            <i class="fa-solid fa-note-sticky"></i>
+            Working Notes
+        </a>
+
+        <a href="#" class="nav-link">
+            <i class="fa-solid fa-file-lines"></i>
+            Reports
+        </a>
+
+        <div style="margin-top:auto">
+            <a href="login.html" class="nav-link">
+                <i class="fa-solid fa-right-from-bracket"></i>
+                Logout
+            </a>
+        </div>
+
+    </aside>
+
+    <!-- Main content -->
+    <main class="main-content">
+
+        <header class="topbar">
+            <div>
+                <h2>Transaction Working Notes</h2>
+                <p>Manage investigation notes securely</p>
+            </div>
+        </header>
+
+        <section class="notes-page">
+
+            <div class="notes-heading">
+                <div>
+                    <h1><i class="fa-solid fa-note-sticky"></i> Working Notes</h1>
+                    <p>Create, search, edit and manage transaction notes.</p>
+                </div>
+            </div>
+
+            <div id="notesMessage"
+                 class="notes-message"
+                 role="status"
+                 aria-live="polite"></div>
+
+            <!-- Create Note -->
+            <section class="notes-card">
+
+                <h3 id="createHeading">
+                    <i class="fa-solid fa-plus-circle"></i>
+                    Create New Note
+                </h3>
+
+                <form id="createNoteForm">
+
+                    <div class="notes-form-grid">
+
+                        <div class="notes-field">
+                            <label for="transactionId">Transaction ID *</label>
+                            <input
+                                type="text"
+                                id="transactionId"
+                                name="transaction_id"
+                                placeholder="Example: TXN-1001"
+                                maxlength="100"
+                                required
+                            >
+                        </div>
+
+                        <div class="notes-field">
+                            <label for="noteText">Working Note *</label>
+                            <textarea
+                                id="noteText"
+                                name="text"
+                                placeholder="Write your transaction investigation note..."
+                                maxlength="2000"
+                                required
+                            ></textarea>
+                            <small>
+                                Maximum 2,000 characters.
+                                <span id="characterCount">0</span>/2000
+                            </small>
+                        </div>
+
+                    </div>
+
+                    <div class="notes-actions">
+                        <button type="submit"
+                                class="notes-btn notes-primary"
+                                id="saveNoteButton">
+                            <i class="fa-solid fa-floppy-disk"></i>
+                            Save Note
+                        </button>
+
+                        <button type="reset"
+                                class="notes-btn notes-secondary">
+                            Clear
+                        </button>
+                    </div>
+
+                </form>
+
+            </section>
+
+            <!-- Search and filters -->
+            <section class="notes-card">
+
+                <h3><i class="fa-solid fa-magnifying-glass"></i> Search Notes</h3>
+
+                <div class="notes-filter" id="notesFilters">
+
+                    <input
+                        type="search"
+                        id="searchNotes"
+                        placeholder="Search note text..."
+                        aria-label="Search note text"
+                    >
+
+                    <input
+                        type="text"
+                        id="filterTransaction"
+                        placeholder="Transaction ID"
+                        aria-label="Filter by transaction ID"
+                    >
+
+                    <input
+                        type="email"
+                        id="filterAuthor"
+                        placeholder="Author email"
+                        aria-label="Filter by author email"
+                        hidden
+                    >
+
+                    <button type="button"
+                            class="notes-btn notes-primary"
+                            id="applyFilters">
+                        <i class="fa-solid fa-filter"></i>
+                        Apply
+                    </button>
+
+                    <button type="button"
+                            class="notes-btn notes-secondary"
+                            id="clearFilters">
+                        Clear
+                    </button>
+
+                </div>
+
+                <!-- Notes table -->
+                <div class="notes-table-wrap">
+
+                    <table class="notes-table">
+
+                        <thead>
+                            <tr>
+                                <th>Transaction ID</th>
+                                <th>Note</th>
+                                <th class="author-column">Author</th>
+                                <th>Date</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+
+                        <tbody id="notesTableBody">
+                            <tr>
+                                <td colspan="5" class="notes-empty">
+                                    Loading notes...
+                                </td>
+                            </tr>
+                        </tbody>
+
+                    </table>
+
+                </div>
+
+                <!-- Pagination -->
+                <div class="notes-pagination">
+
+                    <p id="paginationInfo">Page 1</p>
+
+                    <div class="notes-actions">
+
+                        <button id="previousPage"
+                                class="notes-btn notes-secondary"
+                                type="button"
+                                disabled>
+                            <i class="fa-solid fa-chevron-left"></i>
+                            Previous
+                        </button>
+
+                        <button id="nextPage"
+                                class="notes-btn notes-secondary"
+                                type="button"
+                                disabled>
+                            Next
+                            <i class="fa-solid fa-chevron-right"></i>
+                        </button>
+
+                    </div>
+
+                </div>
+
+            </section>
+
+        </section>
+
+        <footer class="footer-disclaimer">
+            <p>
+                Decision-support tool. Fraud scores are indicative
+                and require human review.
+            </p>
+            <p>© 2026 FraudGuard AI</p>
+        </footer>
+
+    </main>
+
+</div>
+
+<!-- Edit Note Modal -->
+<div class="notes-modal" id="editModal" aria-hidden="true">
+
+    <div class="notes-modal-content">
+
+        <h3><i class="fa-solid fa-pen-to-square"></i> Edit Working Note</h3>
+
+        <form id="editNoteForm">
+
+            <div class="notes-field">
+                <label for="editNoteText">Note text *</label>
+
+                <textarea
+                    id="editNoteText"
+                    maxlength="2000"
+                    required
+                    placeholder="Update your working note..."
+                ></textarea>
+
+                <small>
+                    Maximum 2,000 characters.
+                    <span id="editCharacterCount">0</span>/2000
+                </small>
+            </div>
+
+            <div class="notes-actions">
+
+                <button type="submit"
+                        class="notes-btn notes-primary"
+                        id="updateNoteButton">
+                    Update Note
+                </button>
+
+                <button type="button"
+                        class="notes-btn notes-secondary"
+                        id="cancelEdit">
+                    Cancel
+                </button>
+
+            </div>
+
+        </form>
+
+    </div>
+
+</div>
+
+<script src="/static/js/notes.js"></script>
+
+</body>
+</html>

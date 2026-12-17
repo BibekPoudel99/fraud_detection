@@ -1,24 +1,659 @@
-{% extends "base.html" %}
-{% block title %}My transactions · Fraud Monitor{% endblock %}
-{% block content %}
-<section data-page="customer">
-  <h1 class="page-title">My transactions</h1>
-  <p class="muted">Customer submissions are stored as NOT_SCORED and are not sent to the fraud model.</p>
-  <section class="panel">
-    <h2>Submit a transaction</h2>
-    <form id="customerTransactionForm" class="form-grid">
-      <label class="field">Type
-        <select name="type" required><option>TRANSFER</option><option>PAYMENT</option><option>CASH_IN</option><option>CASH_OUT</option><option>DEBIT</option></select>
-      </label>
-      <label class="field">Amount <input name="amount" type="number" min="0.01" step="any" required></label>
-      <label class="field">Destination account <input name="name_dest" maxlength="64" required></label>
-      <button type="submit">Submit transaction</button>
-    </form>
-  </section>
-  <section class="panel">
-    <h2>History</h2><p id="customerState" role="status" aria-live="polite">Loading…</p>
-    <div class="table-wrap"><table><thead><tr><th>Transaction</th><th>Type</th><th>Amount</th><th>Destination</th><th>Submitted</th><th>Status</th></tr></thead><tbody id="customerRows"></tbody></table></div>
-    <button id="customerMore" class="secondary" type="button">Load more</button>
-  </section>
-</section>
-{% endblock %}
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>FraudGuard AI | Customer Dashboard</title>
+
+    <link rel="stylesheet" href="/static/css/prototype.css">
+
+    <link rel="stylesheet"
+        href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+
+    <style>
+        .main-content {
+            min-width: 0;
+        }
+
+        .customer-welcome {
+            margin-bottom: 25px;
+        }
+
+        .customer-welcome p {
+            color: #94a3b8;
+            margin-top: 6px;
+        }
+
+        .customer-stats {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 18px;
+            margin: 25px 0;
+        }
+
+        .customer-stat {
+            background: #151f32;
+            border: 1px solid #25344c;
+            border-radius: 13px;
+            padding: 22px;
+        }
+
+        .customer-stat p {
+            color: #94a3b8;
+            margin: 12px 0 8px;
+        }
+
+        .customer-stat h2 {
+            color: #f1f5f9;
+            font-size: 26px;
+        }
+
+        .customer-stat small {
+            color: #94a3b8;
+        }
+
+        .customer-icon {
+            width: 43px;
+            height: 43px;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+        }
+
+        .blue { background: #1e3a8a; color: #60a5fa; }
+        .green { background: #064e3b; color: #34d399; }
+        .red { background: #7f1d1d; color: #f87171; }
+        .orange { background: #78350f; color: #fbbf24; }
+
+        .customer-grid {
+            display: grid;
+            grid-template-columns: 1.5fr 1fr;
+            gap: 20px;
+            margin-bottom: 22px;
+        }
+
+        .customer-panel {
+            background: #151f32;
+            border: 1px solid #25344c;
+            border-radius: 13px;
+            padding: 22px;
+            min-width: 0;
+        }
+
+        .customer-panel h3 {
+            color: #f1f5f9;
+            margin-bottom: 20px;
+        }
+
+        .chart-container {
+            height: 250px;
+            position: relative;
+        }
+
+        .balance-card {
+            background: linear-gradient(135deg, #1d4ed8, #172554);
+            padding: 24px;
+            border-radius: 13px;
+            margin-bottom: 20px;
+        }
+
+        .balance-card p {
+            color: #dbeafe;
+        }
+
+        .balance-card h2 {
+            color: white;
+            margin: 12px 0;
+            font-size: 30px;
+        }
+
+        .balance-card small {
+            color: #bfdbfe;
+        }
+
+        .customer-table {
+            width: 100%;
+            border-collapse: collapse;
+            min-width: 600px;
+        }
+
+        .customer-table th,
+        .customer-table td {
+            padding: 15px 12px;
+            text-align: left;
+            border-bottom: 1px solid #29364a;
+            color: #cbd5e1;
+            font-size: 13px;
+        }
+
+        .customer-table th {
+            color: #94a3b8;
+        }
+
+        .status-badge {
+            padding: 5px 10px;
+            border-radius: 20px;
+            font-size: 11px;
+        }
+
+        .success {
+            background: #064e3b;
+            color: #6ee7b7;
+        }
+
+        .pending {
+            background: #78350f;
+            color: #fcd34d;
+        }
+
+        .alert {
+            background: #7f1d1d;
+            color: #fca5a5;
+        }
+
+        .customer-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 18px;
+        }
+
+        .customer-toolbar input,
+        .customer-toolbar select {
+            background: #0b1424;
+            border: 1px solid #334155;
+            color: #e2e8f0;
+            padding: 11px;
+            border-radius: 8px;
+        }
+
+        .report-form {
+            display: grid;
+            gap: 14px;
+        }
+
+        .report-form label {
+            color: #cbd5e1;
+            font-size: 13px;
+        }
+
+        .report-form input,
+        .report-form select,
+        .report-form textarea {
+            width: 100%;
+            padding: 12px;
+            margin-top: 7px;
+            background: #0b1424;
+            border: 1px solid #334155;
+            border-radius: 8px;
+            color: white;
+        }
+
+        .report-form textarea {
+            min-height: 100px;
+            resize: vertical;
+        }
+
+        .primary-btn {
+            background: #2563eb;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            padding: 12px 18px;
+            cursor: pointer;
+        }
+
+        .primary-btn:hover {
+            background: #1d4ed8;
+        }
+
+        .profile-info {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            margin-bottom: 18px;
+        }
+
+        .profile-avatar {
+            width: 55px;
+            height: 55px;
+            border-radius: 50%;
+            background: #1e3a8a;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 22px;
+            color: white;
+        }
+
+        .profile-info strong {
+            color: white;
+        }
+
+        .profile-info p {
+            color: #94a3b8;
+            font-size: 12px;
+            margin-top: 5px;
+        }
+
+        .customer-footer {
+            text-align: center;
+            padding: 25px;
+            color: #94a3b8;
+            font-size: 12px;
+        }
+
+        @media(max-width: 1100px) {
+            .customer-stats {
+                grid-template-columns: repeat(2, 1fr);
+            }
+
+            .customer-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        @media(max-width: 600px) {
+            .customer-stats {
+                grid-template-columns: 1fr;
+            }
+
+            .customer-toolbar input,
+            .customer-toolbar select {
+                width: 100%;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="app">
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+
+        <div class="brand">
+            <i class="fa-solid fa-shield-halved"></i>
+            <span>FraudGuard <b>AI</b></span>
+        </div>
+
+        <p class="menu-label">CUSTOMER MENU</p>
+
+        <a href="customer.html" class="nav-link active">
+            <i class="fa-solid fa-chart-pie"></i> Dashboard
+        </a>
+
+        <a href="#transactions" class="nav-link">
+            <i class="fa-solid fa-money-bill-transfer"></i> My Transactions
+        </a>
+
+        <a href="#alerts" class="nav-link">
+            <i class="fa-solid fa-bell"></i> My Alerts
+            <span class="alert-count">2</span>
+        </a>
+
+        <a href="#report" class="nav-link">
+            <i class="fa-solid fa-flag"></i> Report Suspicious Activity
+        </a>
+
+        <a href="#profile" class="nav-link">
+            <i class="fa-solid fa-user"></i> My Profile
+        </a>
+
+        <a href="#" class="nav-link" id="logoutBtn">
+            <i class="fa-solid fa-right-from-bracket"></i> Logout
+        </a>
+
+        <div class="sidebar-bottom">
+            <i class="fa-solid fa-circle-user"></i>
+            <div>
+                <strong>himal airee</strong>
+                <small>Customer Account</small>
+            </div>
+        </div>
+
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+
+        <!-- HEADER -->
+        <header class="topbar">
+
+            <div class="customer-welcome">
+                <h4>Welcome back, himal airee!</h4>
+                <p>Monitor your transactions and keep your account secure.</p>
+            </div>
+
+            <div class="top-actions">
+
+                <span class="live-status">
+                    <span class="live-dot"></span> Account Secure
+                </span>
+
+                <i class="fa-regular fa-bell notification"></i>
+
+                <span class="avatar">H</span>
+
+            </div>
+
+        </header>
+
+        <!-- ACCOUNT BALANCE -->
+        <section class="balance-card">
+            <p><i class="fa-solid fa-wallet"></i> Account Overview</p>
+            <h2>NPR 125,450.00</h2>
+            <small>Illustrative account balance</small>
+        </section>
+
+        <!-- STATISTICS -->
+        <section class="customer-stats">
+
+            <div class="customer-stat">
+                <div class="customer-icon blue">
+                    <i class="fa-solid fa-money-bill-transfer"></i>
+                </div>
+                <p>Total Transactions</p>
+                <h2>156</h2>
+                <small>Your transaction history</small>
+            </div>
+
+            <div class="customer-stat">
+                <div class="customer-icon green">
+                    <i class="fa-solid fa-circle-check"></i>
+                </div>
+                <p>Successful Transactions</p>
+                <h2>148</h2>
+                <small>Successfully processed</small>
+            </div>
+
+            <div class="customer-stat">
+                <div class="customer-icon red">
+                    <i class="fa-solid fa-shield-exclamation"></i>
+                </div>
+                <p>Security Alerts</p>
+                <h2>2</h2>
+                <small>Require your attention</small>
+            </div>
+
+            <div class="customer-stat">
+                <div class="customer-icon orange">
+                    <i class="fa-solid fa-clock"></i>
+                </div>
+                <p>Pending Transactions</p>
+                <h2>6</h2>
+                <small>Awaiting processing</small>
+            </div>
+
+        </section>
+
+        <!-- CHARTS -->
+        <section class="customer-grid">
+
+            <div class="customer-panel">
+                <h3>
+                    <i class="fa-solid fa-chart-line"></i>
+                    My Transaction Activity
+                </h3>
+
+                <div class="chart-container">
+                    <canvas id="customerChart"></canvas>
+                </div>
+            </div>
+
+            <div class="customer-panel">
+                <h3>
+                    <i class="fa-solid fa-shield-halved"></i>
+                    Transaction Security
+                </h3>
+
+                <div class="chart-container">
+                    <canvas id="securityChart"></canvas>
+                </div>
+            </div>
+
+        </section>
+
+        <!-- RECENT TRANSACTIONS -->
+        <section class="customer-panel" id="transactions">
+
+            <h3>
+                <i class="fa-solid fa-money-bill-transfer"></i>
+                My Recent Transactions
+            </h3>
+
+            <div class="customer-toolbar">
+
+                <input type="search"
+                    id="searchInput"
+                    placeholder="Search transaction ID...">
+
+                <select id="statusFilter">
+                    <option value="all">All Transactions</option>
+                    <option value="NOT_SCORED">Not Scored</option>
+                </select>
+
+            </div>
+
+            <div class="table-responsive">
+
+                <table class="customer-table">
+
+                    <thead>
+                        <tr>
+                            <th>Transaction ID</th>
+                            <th>Date</th>
+                            <th>Amount</th>
+                            <th>Type</th>
+                            <th>Status</th>
+                            <th>Risk Score</th>
+                        </tr>
+                    </thead>
+
+                    <tbody id="customerTable"></tbody>
+
+                </table>
+
+            </div>
+
+        </section>
+
+        <br>
+
+        <!-- ALERTS -->
+        <section class="customer-panel" id="alerts">
+
+            <h3>
+                <i class="fa-solid fa-triangle-exclamation"></i>
+                Security Notifications
+            </h3>
+
+            <div style="padding:15px; background:#351b25; border-radius:9px; margin-bottom:12px;">
+                <strong style="color:#fca5a5;">
+                    <i class="fa-solid fa-shield-halved"></i>
+                    Suspicious Transaction Detected
+                </strong>
+
+                <p style="color:#cbd5e1; margin-top:8px; font-size:13px;">
+                    Transaction TXN1005 has been flagged for unusual activity.
+                    Please review this transaction.
+                </p>
+            </div>
+
+            <div style="padding:15px; background:#332919; border-radius:9px;">
+                <strong style="color:#fcd34d;">
+                    <i class="fa-solid fa-bell"></i>
+                    Transaction Under Review
+                </strong>
+
+                <p style="color:#cbd5e1; margin-top:8px; font-size:13px;">
+                    Your transaction TXN1012 is currently under security review.
+                </p>
+            </div>
+
+        </section>
+
+        <br>
+
+        <!-- REPORT SUSPICIOUS ACTIVITY -->
+        <section class="customer-panel" id="report">
+
+            <h3>
+                <i class="fa-solid fa-flag"></i>
+                Report Suspicious Activity
+            </h3>
+
+            <form class="report-form" id="reportForm">
+
+                <label>
+                    Transaction ID
+
+                    <input type="text"
+                        id="reportTransaction"
+                        placeholder="Example: TXN1005"
+                        required>
+                </label>
+
+                <label>
+                    Issue Type
+
+                    <select id="issueType" required>
+                        <option value="">Select an issue</option>
+                        <option value="Unauthorized transaction">Unauthorized transaction</option>
+                        <option value="Unknown payment">Unknown payment</option>
+                        <option value="Incorrect amount">Incorrect amount</option>
+                        <option value="Suspicious activity">Suspicious activity</option>
+                        <option value="Other">Other</option>
+                    </select>
+                </label>
+
+                <label>
+                    Description
+
+                    <textarea id="reportDescription"
+                        placeholder="Describe the suspicious activity..."
+                        required></textarea>
+                </label>
+
+                <button type="submit" class="primary-btn">
+                    <i class="fa-solid fa-paper-plane"></i>
+                    Submit Report
+                </button>
+
+                <p id="reportMessage" aria-live="polite"></p>
+
+            </form>
+
+        </section>
+
+        <br>
+
+
+                <!-- SUBMIT TRANSACTION -->
+        <section class="customer-panel" id="submit-transaction">
+
+            <h3>
+                <i class="fa-solid fa-money-bill-transfer"></i>
+                Submit a Transaction
+            </h3>
+
+            <form class="report-form" id="transactionForm">
+
+                <label>
+                    Transaction Type
+                    <select id="transactionType" required>
+                        <option value="">Select transaction type</option>
+                        <option value="TRANSFER">Transfer</option>
+                        <option value="CASH_OUT">Cash Out</option>
+                        <option value="CASH_IN">Cash In</option>
+                        <option value="PAYMENT">Payment</option>
+                        <option value="DEBIT">Debit</option>
+                    </select>
+                </label>
+
+                <label>
+                    Amount (NPR)
+                    <input
+                        type="number"
+                        id="transactionAmount"
+                        min="0.01"
+                        step="0.01"
+                        placeholder="Enter transaction amount"
+                        required
+                    >
+                </label>
+
+                <label>
+                    Destination Account
+                    <input
+                        type="text"
+                        id="transactionDestination"
+                        maxlength="64"
+                        placeholder="Enter destination account"
+                        required
+                    >
+                </label>
+
+                <button type="submit" class="primary-btn">
+                    <i class="fa-solid fa-paper-plane"></i>
+                    Submit Transaction
+                </button>
+
+                <p id="transactionMessage" aria-live="polite"></p>
+
+            </form>
+
+        </section>
+
+        <!-- PROFILE -->
+        <section class="customer-panel" id="profile">
+
+            <h3>
+                <i class="fa-solid fa-user"></i>
+                My Profile
+            </h3>
+
+            <div class="profile-info">
+
+                <div class="profile-avatar">R</div>
+
+                <div>
+                    <strong>himal </strong>
+                    <p>Customer ID: CUS1001</p>
+                    <p>ram@example.com</p>
+                </div>
+
+            </div>
+
+            <p style="color:#94a3b8; font-size:13px;">
+                Account status:
+                <span style="color:#34d399;">Active</span>
+            </p>
+
+        </section>
+
+        <footer class="customer-footer">
+
+            FraudGuard AI © 2026 | Financial Fraud Monitoring System
+
+            <p>
+                Decision-support tool. Fraud scores are indicative
+                and require human review.
+            </p>
+
+        </footer>
+
+    </main>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="/static/js/customer.js"></script>
+
+</body>
+</html>
