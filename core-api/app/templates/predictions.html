@@ -1,38 +1,522 @@
-{% extends "base.html" %}
-{% block title %}Prediction log · Fraud Monitor{% endblock %}
-{% block content %}
-<section data-page="predictions">
-  <h1 class="page-title">Prediction log</h1>
-  {% include "partials/disclaimer.html" %}
-  <form id="predictionFilters" class="panel form-grid">
-    <label class="field">From <input name="date_from" type="datetime-local"></label>
-    <label class="field">To <input name="date_to" type="datetime-local"></label>
-    <label class="field">Risk tier
-      <select name="risk_tier"><option value="">All tiers</option><option>APPROVE</option><option>REVIEW</option><option>HIGH_RISK</option></select>
-    </label>
-    <label class="field">Transaction ID prefix <input name="transaction_id" maxlength="64"></label>
-    <label class="field">Account <input name="account" maxlength="64"></label>
-    <label class="field">Source
-      <select name="source"><option value="">All sources</option><option>replay</option><option>batch_upload</option><option>customer_submit</option></select>
-    </label>
-    <label class="field">Review status
-      <select name="review_status"><option value="">All statuses</option><option>PENDING</option><option>CONFIRMED_FRAUD</option><option>FALSE_POSITIVE</option></select>
-    </label>
-    <button type="submit">Apply filters</button>
-  </form>
-  <section class="panel">
-    <p id="predictionState" role="status" aria-live="polite">Loading predictions…</p>
-    <div class="table-wrap"><table>
-      <thead><tr><th>Transaction</th><th>Type</th><th>Amount</th><th>Tier</th><th>Model score</th><th>Source</th><th>Review status</th><th>Decision time</th></tr></thead>
-      <tbody id="predictionRows"></tbody>
-    </table></div>
-    <div class="pagination"><span id="predictionPageInfo"></span><div class="inline-actions">
-      <button id="predictionFirst" class="secondary" type="button">First</button>
-      <button id="predictionPrevious" class="secondary" type="button">Previous</button>
-      <button id="predictionNext" type="button">Next</button>
-      <button id="predictionLast" class="secondary" type="button">Last</button>
-      <label>Rows <select id="predictionPageSize"><option>20</option><option>50</option><option>100</option></select></label>
-    </div></div>
-  </section>
-</section>
+
+<div class="predictions-page">
+
+    <div class="predictions-header">
+        <div>
+            <h1>
+                <i class="fa-solid fa-chart-line"></i>
+                Prediction Log
+            </h1>
+            <p>Review fraud detection predictions and model results.</p>
+        </div>
+    </div>
+
+    <!-- Decision-support disclaimer -->
+    <div class="prediction-disclaimer" role="note">
+        <i class="fa-solid fa-circle-info"></i>
+        <span>
+            FraudGuard AI provides decision support only.
+            A prediction is not a final fraud determination.
+            Review transaction information before taking action.
+        </span>
+    </div>
+
+    <!-- Feedback states -->
+    <div id="predictionLoading"
+         class="prediction-message"
+         role="status"
+         aria-live="polite">
+        <i class="fa-solid fa-spinner fa-spin"></i>
+        Loading prediction records...
+    </div>
+
+    <div id="predictionError"
+         class="prediction-message prediction-error"
+         role="alert"
+         hidden>
+    </div>
+
+    <!-- Filters -->
+    <section class="prediction-card">
+
+        <div class="prediction-section-heading">
+            <h2>
+                <i class="fa-solid fa-filter"></i>
+                Search and Filters
+            </h2>
+
+            <button type="button"
+                    id="clearFilters"
+                    class="prediction-btn prediction-btn-secondary">
+                <i class="fa-solid fa-rotate-left"></i>
+                Clear filters
+            </button>
+        </div>
+
+        <form id="predictionFilterForm">
+
+            <div class="prediction-filter-grid">
+
+                <div class="prediction-field">
+                    <label for="filterFrom">Date from</label>
+                    <input type="date"
+                           id="filterFrom"
+                           name="from">
+                </div>
+
+                <div class="prediction-field">
+                    <label for="filterTo">Date to</label>
+                    <input type="date"
+                           id="filterTo"
+                           name="to">
+                </div>
+
+                <div class="prediction-field">
+                    <label for="filterTier">Risk tier</label>
+                    <select id="filterTier" name="tier">
+                        <option value="">All tiers</option>
+                        <option value="LOW">Low</option>
+                        <option value="MEDIUM">Medium</option>
+                        <option value="HIGH">High</option>
+                    </select>
+                </div>
+
+                <div class="prediction-field">
+                    <label for="filterTransaction">Transaction ID</label>
+                    <input type="search"
+                           id="filterTransaction"
+                           name="transaction_id"
+                           maxlength="128"
+                           placeholder="Search transaction ID">
+                </div>
+
+                <div class="prediction-field">
+                    <label for="filterAccount">Account</label>
+                    <input type="search"
+                           id="filterAccount"
+                           name="account"
+                           maxlength="128"
+                           placeholder="Search account">
+                </div>
+
+                <div class="prediction-field">
+                    <label for="filterSource">Source</label>
+                    <select id="filterSource" name="source">
+                        <option value="">All sources</option>
+                        <option value="PAYSim">PAYSim</option>
+                        <option value="MANUAL">Manual</option>
+                        <option value="API">API</option>
+                    </select>
+                </div>
+
+                <div class="prediction-field">
+                    <label for="filterReviewStatus">Review status</label>
+                    <select id="filterReviewStatus"
+                            name="review_status">
+                        <option value="">All statuses</option>
+                        <option value="PENDING">Pending</option>
+                        <option value="REVIEWED">Reviewed</option>
+                        <option value="CONFIRMED">Confirmed</option>
+                        <option value="DISMISSED">Dismissed</option>
+                    </select>
+                </div>
+
+            </div>
+
+            <div class="prediction-filter-actions">
+                <button type="submit"
+                        class="prediction-btn prediction-btn-primary">
+                    <i class="fa-solid fa-magnifying-glass"></i>
+                    Apply filters
+                </button>
+            </div>
+
+        </form>
+    </section>
+
+    <!-- Prediction table -->
+    <section class="prediction-card">
+
+        <div class="prediction-section-heading">
+            <div>
+                <h2>Prediction Records</h2>
+                <p id="predictionResultCount"
+                   class="prediction-muted">
+                    Waiting for records...
+                </p>
+            </div>
+        </div>
+
+        <div class="prediction-table-container">
+
+            <table class="prediction-table">
+                <thead>
+                    <tr>
+                        <th>Transaction ID</th>
+                        <th>Account</th>
+                        <th>Date</th>
+                        <th>Source</th>
+                        <th>Risk Tier</th>
+                        <th>Model Score</th>
+                        <th>Review Status</th>
+                    </tr>
+                </thead>
+
+                <tbody id="predictionTableBody">
+                    <tr>
+                        <td colspan="7" class="prediction-empty">
+                            Loading prediction records...
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+
+        </div>
+
+        <!-- Pagination -->
+        <div class="prediction-pagination">
+
+            <div class="prediction-page-size">
+                <label for="pageSize">Rows per page:</label>
+                <select id="pageSize">
+                    <option value="10">10</option>
+                    <option value="20">20</option>
+                    <option value="50">50</option>
+                </select>
+            </div>
+
+            <p id="paginationInfo" class="prediction-muted">
+                Page 1 of 1
+            </p>
+
+            <div class="prediction-pagination-buttons">
+
+                <button type="button"
+                        id="firstPage"
+                        class="prediction-btn prediction-btn-secondary"
+                        disabled>
+                    First
+                </button>
+
+                <button type="button"
+                        id="previousPage"
+                        class="prediction-btn prediction-btn-secondary"
+                        disabled>
+                    Previous
+                </button>
+
+                <button type="button"
+                        id="nextPage"
+                        class="prediction-btn prediction-btn-secondary"
+                        disabled>
+                    Next
+                </button>
+
+                <button type="button"
+                        id="lastPage"
+                        class="prediction-btn prediction-btn-secondary"
+                        disabled>
+                    Last
+                </button>
+
+            </div>
+        </div>
+
+    </section>
+
+</div>
+
+<style>
+    .predictions-page {
+        padding: 34px;
+        color: #134dc2;
+    }
+
+    .predictions-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 22px;
+    }
+
+    .predictions-header h1 {
+        font-size: 26px;
+        margin: 0 0 7px;
+    }
+
+    .predictions-header p,
+    .prediction-muted {
+        color: #3b7ad2;
+        margin: 0;
+    }
+
+    .prediction-disclaimer {
+        display: flex;
+        gap: 12px;
+        align-items: flex-start;
+        background: #172b45;
+        border: 1px solid #315477;
+        color: #cbdff5;
+        border-radius: 9px;
+        padding: 14px 16px;
+        margin-bottom: 20px;
+        line-height: 1.5;
+        font-size: 14px;
+    }
+
+    .prediction-disclaimer i {
+        color: #60a5fa;
+        margin-top: 3px;
+    }
+
+    .prediction-card {
+        background: #111c2e;
+        border: 1px solid #26364d;
+        border-radius: 12px;
+        padding: 22px;
+        margin-bottom: 22px;
+    }
+
+    .prediction-section-heading {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 20px;
+    }
+
+    .prediction-section-heading h2 {
+        font-size: 18px;
+        margin: 0 0 6px;
+    }
+
+    .prediction-filter-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 16px;
+    }
+
+    .prediction-field {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        min-width: 0;
+    }
+
+    .prediction-field label,
+    .prediction-page-size label {
+        font-size: 13px;
+        font-weight: 600;
+        color: #cbd5e1;
+    }
+
+    .prediction-field input,
+    .prediction-field select,
+    .prediction-page-size select {
+        width: 100%;
+        min-width: 0;
+        padding: 11px;
+        color: #f8fafc;
+        background: #0b1220;
+        border: 1px solid #334155;
+        border-radius: 7px;
+        outline: none;
+    }
+
+    .prediction-field input:focus,
+    .prediction-field select:focus {
+        border-color: #38bdf8;
+    }
+
+    .prediction-filter-actions {
+        margin-top: 18px;
+    }
+
+    .prediction-btn {
+        border: 0;
+        border-radius: 7px;
+        padding: 10px 14px;
+        color: white;
+        font-weight: 600;
+        cursor: pointer;
+        font-size: 13px;
+    }
+
+    .prediction-btn:disabled {
+        opacity: .4;
+        cursor: not-allowed;
+    }
+
+    .prediction-btn-primary {
+        background: #2563eb;
+    }
+
+    .prediction-btn-secondary {
+        background: #334155;
+    }
+
+    .prediction-table-container {
+        width: 100%;
+        overflow-x: auto;
+        border: 1px solid #26364d;
+        border-radius: 8px;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .prediction-table {
+        width: 100%;
+        min-width: 850px;
+        border-collapse: collapse;
+    }
+
+    .prediction-table th,
+    .prediction-table td {
+        text-align: left;
+        padding: 14px 12px;
+        border-bottom: 1px solid #26364d;
+        white-space: nowrap;
+        font-size: 13px;
+    }
+
+    .prediction-table th {
+        background: #172338;
+        color: #94a3b8;
+        text-transform: uppercase;
+        font-size: 11px;
+    }
+
+    .prediction-table td {
+        color: #e2e8f0;
+    }
+
+    .prediction-table tbody tr:hover {
+        background: #172338;
+    }
+
+    .prediction-empty {
+        text-align: center !important;
+        padding: 30px !important;
+        color: #94a3b8 !important;
+    }
+
+    .prediction-tier {
+        display: inline-block;
+        padding: 5px 9px;
+        border-radius: 20px;
+        font-weight: 700;
+        font-size: 12px;
+    }
+
+    .tier-low {
+        color: #a7f3d0;
+        background: #064e3b;
+    }
+
+    .tier-medium {
+        color: #fde68a;
+        background: #78350f;
+    }
+
+    .tier-high {
+        color: #fecaca;
+        background: #7f1d1d;
+    }
+
+    .prediction-review {
+        display: inline-block;
+        padding: 5px 9px;
+        border-radius: 20px;
+        font-size: 12px;
+        background: #334155;
+        color: #e2e8f0;
+    }
+
+    .prediction-score {
+        font-weight: 700;
+        color: #93c5fd;
+    }
+
+    .prediction-pagination {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 15px;
+        margin-top: 20px;
+    }
+
+    .prediction-page-size {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .prediction-page-size select {
+        width: auto;
+    }
+
+    .prediction-pagination-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px;
+    }
+
+    .prediction-message {
+        padding: 13px 15px;
+        background: #172b45;
+        color: #bfdbfe;
+        border-radius: 8px;
+        margin-bottom: 15px;
+    }
+
+    .prediction-error {
+        background: #7f1d1d;
+        color: #fecaca;
+    }
+
+    [hidden] {
+        display: none !important;
+    }
+
+    @media (max-width: 800px) {
+        .prediction-filter-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+
+    @media (max-width: 500px) {
+        .predictions-page {
+            padding: 12px;
+        }
+
+        .prediction-card {
+            padding: 14px;
+        }
+
+        .predictions-header h1 {
+            font-size: 21px;
+        }
+
+        .prediction-filter-grid {
+            grid-template-columns: 1fr;
+        }
+
+        .prediction-pagination {
+            align-items: flex-start;
+            flex-direction: column;
+        }
+
+        .prediction-pagination-buttons {
+            width: 100%;
+        }
+
+        .prediction-pagination-buttons button {
+            flex: 1;
+        }
+    }
+</style>
+
+<script src="{{ url_for('static', filename='js/predictions.js') }}" defer></script>
+
 {% endblock %}

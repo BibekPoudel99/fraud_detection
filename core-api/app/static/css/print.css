@@ -1,36 +1,148 @@
+
+@page {
+    size: A4 portrait;
+    margin: 15mm;
+}
+
 @media print {
-  .site-header,
-  .site-footer,
-  .nav-toggle,
-  button,
-  .toolbar {
-    display: none !important;
-  }
 
-  body {
-    background: #fff;
-  }
+    body {
+        background: white !important;
+        color: #111827 !important;
+        font-family: Arial, sans-serif;
+        font-size: 10pt;
+    }
 
-  .page-shell {
-    width: 100%;
-    padding: 0;
-  }
+    .report-page {
+        max-width: none;
+        padding: 0;
+    }
 
-  .disclaimer {
-    break-inside: avoid;
-  }
+    .no-print,
+    .toolbar,
+    .header-actions {
+        display: none !important;
+    }
 
-  .panel,
-  .card {
-    box-shadow: none;
-    break-inside: avoid;
-  }
+    .report-header {
+        margin-bottom: 15px;
+    }
 
-  .table-wrap {
-    overflow: visible;
-  }
+    .report-header h1,
+    .section-heading h2 {
+        color: #111827 !important;
+    }
 
-  table {
-    font-size: 9pt;
-  }
+    .report-header p,
+    .section-heading p,
+    .eyebrow {
+        color: #475569 !important;
+    }
+
+    /* Keep disclaimer visible in print */
+    .notice {
+        background: #EFF6FF !important;
+        border: 1px solid #93C5FD !important;
+        color: #111827 !important;
+        break-inside: avoid;
+    }
+
+    .notice p,
+    .notice strong {
+        color: #111827 !important;
+    }
+
+    .summary-card,
+    .report-card {
+        background: white !important;
+        border: 1px solid #CBD5E1 !important;
+        color: #111827 !important;
+        box-shadow: none !important;
+    }
+
+    .summary-card {
+        break-inside: avoid;
+    }
+
+    .summary-card p,
+    .summary-card small,
+    .model-grid span,
+    .latency-item span {
+        color: #475569 !important;
+    }
+
+    .summary-card h2,
+    .model-grid strong,
+    .latency-item h2 {
+        color: #111827 !important;
+    }
+
+    .report-block {
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+
+    .report-card {
+        margin-bottom: 15px;
+    }
+
+    .report-card:nth-of-type(n) {
+        break-before: auto;
+    }
+
+    .chart-area,
+    .bar-chart,
+    .legend,
+    .latency-grid {
+        break-inside: avoid;
+    }
+
+    .model-grid div,
+    .latency-note {
+        background: #F1F5F9 !important;
+        color: #111827 !important;
+    }
+
+    .latency-note p {
+        color: #111827 !important;
+    }
+
+    table {
+        border-collapse: collapse;
+        width: 100%;
+    }
+
+    th {
+        background: #E2E8F0 !important;
+        color: #111827 !important;
+    }
+
+    td {
+        color: #111827 !important;
+    }
+
+    th,
+    td {
+        border: 1px solid #CBD5E1 !important;
+    }
+
+    .report-footer {
+        color: #475569 !important;
+        border-top: 1px solid #CBD5E1;
+    }
+
+    .state-message {
+        display: none !important;
+    }
+
+    .table-scroll {
+        overflow: visible;
+    }
+
+    .report-page,
+    .report-card,
+    .summary-card {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
 }
