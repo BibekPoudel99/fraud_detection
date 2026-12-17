@@ -1,0 +1,33 @@
+
+{
+  "data_origin": "Synthetic PaySim dataset",
+  "total_transactions": 25430,
+  "flagged_share": 8.7,
+  "tiers": {
+    "LOW": 18373,
+    "REVIEW": 4849,
+    "HIGH_RISK": 2208
+  },
+  "sources": {
+    "Mobile Banking": 11240,
+    "Web Banking": 7860,
+    "ATM": 4320,
+    "POS": 2010
+  },
+  "review_status": {
+    "PENDING": 7118,
+    "CONFIRMED_FRAUD": 14223,
+    "FALSE_POSITIVE": 4089
+  },
+  "model": {
+    "name": "FraudGuard",
+    "version": "v1.0.0",
+    "threshold": 0.70,
+    "last_updated": "2026-12-16 14:30"
+  },
+  "latency": {
+    "median_ms": 124,
+    "p95_ms": 278,
+    "note": "Latency measures the time taken to get a prediction result."
+  }
+}

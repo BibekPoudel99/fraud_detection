@@ -1,0 +1,261 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Reports | FraudGuard AI</title>
+
+    <link rel="stylesheet" href="./reports.css">
+    <link rel="stylesheet" href="./print.css" media="print">
+
+    <link rel="stylesheet"
+          href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+</head>
+
+<body>
+<main class="report-page">
+
+    <!-- HEADER -->
+    <header class="report-header">
+        <div>
+            <span class="eyebrow">FRAUDGUARD AI / ADMIN REPORTS</span>
+            <h1>Fraud Detection Reports</h1>
+            <p>Comprehensive overview of model performance and transaction insights.</p>
+        </div>
+
+        <div class="header-actions no-print">
+            <span class="online-status">
+                <span class="online-dot"></span> System Online
+            </span>
+        </div>
+    </header>
+
+    <!-- FILTERS AND EXPORTS -->
+    <section class="toolbar no-print">
+        <form id="filterForm" class="date-filter">
+            <label>
+                Start Date
+                <input type="date" id="startDate" required>
+            </label>
+
+            <label>
+                End Date
+                <input type="date" id="endDate" required>
+            </label>
+
+            <button type="submit" class="btn btn-primary">
+                <i class="fas fa-filter"></i> Apply Filter
+            </button>
+
+            <button type="button" id="resetBtn" class="btn btn-secondary">
+                Reset
+            </button>
+        </form>
+
+        <div class="export-actions">
+            <button id="csvBtn" class="btn btn-primary" type="button">
+                <i class="fas fa-file-csv"></i> Export CSV
+            </button>
+
+            <button id="excelBtn" class="btn btn-success" type="button">
+                <i class="fas fa-file-excel"></i> Export Excel
+            </button>
+
+            <button id="printBtn" class="btn btn-secondary" type="button">
+                <i class="fas fa-print"></i> Print Report
+            </button>
+        </div>
+    </section>
+
+    <!-- DISCLAIMER AND DATA ORIGIN -->
+    <section class="notice report-block">
+        <i class="fas fa-circle-info"></i>
+        <div>
+            <strong>Model risk assessment</strong>
+            <p>
+                A model risk assessment is not proof of fraud. Flagged share represents
+                transactions flagged by the model, not confirmed fraud.
+            </p>
+            <p id="dataOrigin">
+                Data origin: Demonstration synthetic data. Replace with the actual
+                dataset origin when connected to the backend.
+            </p>
+        </div>
+    </section>
+
+    <!-- STATUS -->
+    <div id="loading" class="state-message" hidden>
+        <i class="fas fa-spinner fa-spin"></i> Loading report data...
+    </div>
+
+    <div id="errorMessage" class="state-message error" role="alert" hidden></div>
+
+    <!-- SUMMARY CARDS -->
+    <section class="summary-grid report-block">
+
+        <article class="summary-card">
+            <div class="summary-icon blue"><i class="fas fa-database"></i></div>
+            <div>
+                <p>Total Transactions</p>
+                <h2 id="totalTransactions">0</h2>
+                <small>Transactions in selected period</small>
+            </div>
+        </article>
+
+        <article class="summary-card">
+            <div class="summary-icon purple"><i class="fas fa-shield-halved"></i></div>
+            <div>
+                <p>Model Flagged Share</p>
+                <h2 id="flaggedShare">0%</h2>
+                <small>Model-flagged transactions</small>
+            </div>
+        </article>
+
+        <article class="summary-card">
+            <div class="summary-icon orange"><i class="fas fa-clock"></i></div>
+            <div>
+                <p>Pending Reviews</p>
+                <h2 id="pendingReviews">0</h2>
+                <small>Awaiting analyst review</small>
+            </div>
+        </article>
+
+        <article class="summary-card">
+            <div class="summary-icon green"><i class="fas fa-stopwatch"></i></div>
+            <div>
+                <p>Median Latency</p>
+                <h2 id="medianLatency">0 ms</h2>
+                <small id="p95Summary">P95: 0 ms</small>
+            </div>
+        </article>
+
+    </section>
+
+    <!-- RISK DISTRIBUTION -->
+    <section class="report-card report-block">
+        <div class="section-heading">
+            <div>
+                <h2><i class="fas fa-chart-pie"></i> Risk Distribution</h2>
+                <p>Transaction counts grouped by model risk tier.</p>
+            </div>
+        </div>
+
+        <div class="chart-layout">
+            <div id="riskChart" class="chart-area" aria-label="Risk distribution chart"></div>
+            <div id="riskLegend" class="legend"></div>
+        </div>
+
+        <div class="table-scroll">
+            <table>
+                <thead>
+                    <tr><th>Risk Tier</th><th>Count</th><th>Share</th></tr>
+                </thead>
+                <tbody id="riskTable"></tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- SOURCE BREAKDOWN -->
+    <section class="report-card report-block">
+        <div class="section-heading">
+            <div>
+                <h2><i class="fas fa-chart-column"></i> Transaction Sources</h2>
+                <p>Number of transactions received from each source.</p>
+            </div>
+        </div>
+
+        <div id="sourceChart" class="bar-chart"
+             role="img" aria-label="Transactions grouped by source"></div>
+
+        <div class="table-scroll">
+            <table>
+                <thead>
+                    <tr><th>Source</th><th>Count</th><th>Share</th></tr>
+                </thead>
+                <tbody id="sourceTable"></tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- REVIEW STATUS -->
+    <section class="report-card report-block">
+        <div class="section-heading">
+            <div>
+                <h2><i class="fas fa-clipboard-check"></i> Review Status</h2>
+                <p>Outcome of analyst reviews.</p>
+            </div>
+        </div>
+
+        <div class="chart-layout">
+            <div id="reviewChart" class="chart-area"
+                 aria-label="Review status chart"></div>
+            <div id="reviewLegend" class="legend"></div>
+        </div>
+
+        <div class="table-scroll">
+            <table>
+                <thead>
+                    <tr><th>Status</th><th>Count</th><th>Share</th></tr>
+                </thead>
+                <tbody id="reviewTable"></tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- MODEL SNAPSHOT -->
+    <section class="report-card report-block">
+        <div class="section-heading">
+            <div>
+                <h2><i class="fas fa-cube"></i> Model Snapshot</h2>
+                <p>Model information used for the selected report.</p>
+            </div>
+        </div>
+
+        <div class="model-grid">
+            <div><span>Model Name</span><strong id="modelName">-</strong></div>
+            <div><span>Model Version</span><strong id="modelVersion">-</strong></div>
+            <div><span>Threshold</span><strong id="modelThreshold">-</strong></div>
+            <div><span>Last Updated</span><strong id="modelUpdated">-</strong></div>
+        </div>
+    </section>
+
+    <!-- LATENCY -->
+    <section class="report-card report-block">
+        <div class="section-heading">
+            <div>
+                <h2><i class="fas fa-bolt"></i> Latency Details</h2>
+                <p>Time taken by the model to return a prediction.</p>
+            </div>
+        </div>
+
+        <div class="latency-grid">
+            <div class="latency-item">
+                <span>Median</span>
+                <h2 id="medianDetail">0 ms</h2>
+            </div>
+
+            <div class="latency-item">
+                <span>95th Percentile (P95)</span>
+                <h2 id="p95Detail">0 ms</h2>
+            </div>
+
+            <div class="latency-note">
+                <i class="fas fa-circle-info"></i>
+                <p id="latencyNote">
+                    Latency measures the time taken to generate a prediction.
+                    P95 means 95% of measured predictions completed within this time.
+                </p>
+            </div>
+        </div>
+    </section>
+
+    <footer class="report-footer">
+        FraudGuard AI | Real-Time Financial Fraud Detection & Transaction Monitoring System
+    </footer>
+
+</main>
+
+<script src="./reports.js"></script>
+</body>
+</html>

@@ -1,0 +1,125 @@
+
+{
+  "items": [
+    {
+      "id": 1,
+      "transaction_id": "TXN1001",
+      "account": "ACC1001",
+      "created_at": "2026-12-16T10:30:00",
+      "source": "PAYSim",
+      "tier": "HIGH",
+      "model_score": 0.94,
+      "review_status": "PENDING"
+    },
+    {
+      "id": 2,
+      "transaction_id": "TXN1002",
+      "account": "ACC1002",
+      "created_at": "2026-12-15T11:20:00",
+      "source": "MANUAL",
+      "tier": "MEDIUM",
+      "model_score": 0.65,
+      "review_status": "REVIEWED"
+    },
+    {
+      "id": 3,
+      "transaction_id": "TXN1003",
+      "account": "ACC1003",
+      "created_at": "2026-12-14T09:15:00",
+      "source": "PAYSim",
+      "tier": "LOW",
+      "model_score": 0.12,
+      "review_status": "DISMISSED"
+    },
+    {
+      "id": 4,
+      "transaction_id": "TXN1004",
+      "account": "ACC1004",
+      "created_at": "2026-12-13T14:45:00",
+      "source": "API",
+      "tier": "HIGH",
+      "model_score": 0.89,
+      "review_status": "CONFIRMED"
+    },
+    {
+      "id": 5,
+      "transaction_id": "TXN1005",
+      "account": "ACC1005",
+      "created_at": "2026-12-12T16:10:00",
+      "source": "PAYSim",
+      "tier": "MEDIUM",
+      "model_score": 0.72,
+      "review_status": "PENDING"
+    },
+    {
+      "id": 6,
+      "transaction_id": "TXN1006",
+      "account": "ACC1006",
+      "created_at": "2026-12-11T08:25:00",
+      "source": "MANUAL",
+      "tier": "LOW",
+      "model_score": 0.18,
+      "review_status": "REVIEWED"
+    },
+    {
+      "id": 7,
+      "transaction_id": "TXN1007",
+      "account": "ACC1007",
+      "created_at": "2026-12-10T12:40:00",
+      "source": "API",
+      "tier": "HIGH",
+      "model_score": 0.97,
+      "review_status": "PENDING"
+    },
+    {
+      "id": 8,
+      "transaction_id": "TXN1008",
+      "account": "ACC1008",
+      "created_at": "2026-12-09T13:30:00",
+      "source": "PAYSim",
+      "tier": "MEDIUM",
+      "model_score": 0.55,
+      "review_status": "REVIEWED"
+    },
+    {
+      "id": 9,
+      "transaction_id": "TXN1009",
+      "account": "ACC1009",
+      "created_at": "2026-12-08T15:50:00",
+      "source": "MANUAL",
+      "tier": "LOW",
+      "model_score": 0.09,
+      "review_status": "DISMISSED"
+    },
+    {
+      "id": 10,
+      "transaction_id": "TXN1010",
+      "account": "ACC1010",
+      "created_at": "2026-12-07T10:00:00",
+      "source": "API",
+      "tier": "HIGH",
+      "model_score": 0.91,
+      "review_status": "CONFIRMED"
+    },
+    {
+      "id": 11,
+      "transaction_id": "TXN1011",
+      "account": "ACC1011",
+      "created_at": "2026-12-06T09:00:00",
+      "source": "PAYSim",
+      "tier": "MEDIUM",
+      "model_score": 0.61,
+      "review_status": "PENDING"
+    },
+    {
+      "id": 12,
+      "transaction_id": "TXN1012",
+      "account": "ACC1012",
+      "created_at": "2026-12-05T17:00:00",
+      "source": "API",
+      "tier": "LOW",
+      "model_score": 0.21,
+      "review_status": "REVIEWED"
+    }
+  ]
+}

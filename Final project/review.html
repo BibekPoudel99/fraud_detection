@@ -1,0 +1,314 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Analyst Review | FraudGuard AI</title>
+    <link rel="stylesheet" href="review.css">
+    <link rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+</head>
+<body>
+
+<div class="app">
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+        <h2 class="logo"><i class="fas fa-shield-halved"></i> FraudGuard AI</h2>
+
+        <p class="menu-title">MAIN MENU</p>
+        <a href="analyst.html"><i class="fas fa-chart-pie"></i> Dashboard</a>
+        <a href="#"><i class="fas fa-money-bill-transfer"></i> Transactions</a>
+        <a href="#"><i class="fas fa-bell"></i> Fraud Alerts</a>
+        <a href="predictions.html"><i class="fas fa-chart-line"></i> Prediction Log</a>
+        <a href="review.html" class="active"><i class="fas fa-clipboard-check"></i> Review Queue</a>
+        <a href="#" id="watchlistNav"><i class="fas fa-eye"></i> Watchlist</a>
+        <a href="#"><i class="fas fa-file-alt"></i> Reports</a>
+        <a href="#"><i class="fas fa-gear"></i> Settings</a>
+
+        <div class="sidebar-bottom">
+            <i class="fas fa-user-circle"></i>
+            <span>Fraud Analyst</span>
+        </div>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="main">
+
+        <header class="topbar">
+            <div>
+                <h2>Analyst Review Center</h2>
+                <p>Investigate and review suspicious transactions</p>
+            </div>
+            <div class="profile">
+                <i class="fas fa-bell"></i>
+                <span>Analyst</span>
+                <i class="fas fa-circle-user"></i>
+            </div>
+        </header>
+
+        <!-- REVIEW QUEUE -->
+        <section id="queueView">
+
+            <div class="page-heading">
+                <div>
+                    <h1>Review Queue</h1>
+                    <p>Review transactions flagged by the fraud detection model.</p>
+                </div>
+                <span class="live-label"><i class="fas fa-circle"></i> Review Workspace</span>
+            </div>
+
+            <div class="disclaimer">
+                <i class="fas fa-circle-info"></i>
+                FraudGuard AI provides decision support only. A model assessment is not proof of fraud.
+                Review transaction information before taking action.
+            </div>
+
+            <!-- SUMMARY CARDS -->
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-icon orange"><i class="fas fa-clock"></i></div>
+                    <div><p>Pending Review</p><h2 id="pendingCount">0</h2></div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon red"><i class="fas fa-triangle-exclamation"></i></div>
+                    <div><p>High Risk</p><h2 id="highRiskCount">0</h2></div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon blue"><i class="fas fa-magnifying-glass"></i></div>
+                    <div><p>Under Review</p><h2 id="reviewCount">0</h2></div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon green"><i class="fas fa-check-circle"></i></div>
+                    <div><p>Decisions Recorded</p><h2 id="decisionCount">0</h2></div>
+                </div>
+            </div>
+
+            <!-- FILTERS -->
+            <div class="panel">
+                <div class="panel-heading">
+                    <h3><i class="fas fa-filter"></i> Search and Filters</h3>
+                    <button class="btn btn-secondary" id="clearFilters">Clear Filters</button>
+                </div>
+
+                <div class="filter-grid">
+                    <div class="field">
+                        <label for="searchInput">Transaction / Account</label>
+                        <input id="searchInput" type="search" placeholder="Search transaction or account">
+                    </div>
+
+                    <div class="field">
+                        <label for="statusFilter">Status</label>
+                        <select id="statusFilter">
+                            <option value="">All statuses</option>
+                            <option value="REVIEW">REVIEW</option>
+                            <option value="HIGH_RISK">HIGH_RISK</option>
+                        </select>
+                    </div>
+
+                    <div class="field">
+                        <label for="tierFilter">Risk Tier</label>
+                        <select id="tierFilter">
+                            <option value="">All tiers</option>
+                            <option value="REVIEW">REVIEW</option>
+                            <option value="HIGH_RISK">HIGH_RISK</option>
+                        </select>
+                    </div>
+
+                    <div class="field">
+                        <label for="dateFilter">Date</label>
+                        <input type="date" id="dateFilter">
+                    </div>
+                </div>
+            </div>
+
+            <!-- TABLE -->
+            <div class="panel">
+                <div class="panel-heading">
+                    <div>
+                        <h3>Transactions Awaiting Review</h3>
+                        <p class="muted">Select a transaction to investigate.</p>
+                    </div>
+                    <span id="resultCount" class="result-count">0 records</span>
+                </div>
+
+                <div class="table-wrapper">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Transaction ID</th>
+                                <th>Account</th>
+                                <th>Amount</th>
+                                <th>Model Score</th>
+                                <th>Risk Tier</th>
+                                <th>Status</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="reviewTable">
+                            <tr><td colspan="7" class="empty">Loading records...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="pagination">
+                    <span id="pageInfo">Page 1</span>
+                    <div>
+                        <button class="btn btn-secondary" id="prevPage">Previous</button>
+                        <button class="btn btn-secondary" id="nextPage">Next</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- REVIEW DETAIL -->
+        <section id="detailView" class="hidden">
+
+            <button class="back-btn" id="backButton">
+                <i class="fas fa-arrow-left"></i> Back to Review Queue
+            </button>
+
+            <div class="page-heading">
+                <div>
+                    <h1>Transaction Review</h1>
+                    <p>Investigate transaction details and record your decision.</p>
+                </div>
+                <span id="detailTier" class="risk-badge">HIGH_RISK</span>
+            </div>
+
+            <div class="disclaimer">
+                <i class="fas fa-circle-info"></i>
+                A model assessment is not proof of fraud. FraudGuard AI provides decision support only.
+                Verify the available evidence before making a decision.
+            </div>
+
+            <!-- TRANSACTION INFORMATION -->
+            <div class="panel">
+                <h3><i class="fas fa-money-bill-transfer"></i> Transaction Information</h3>
+
+                <div class="detail-grid">
+                    <div><label>Transaction ID</label><strong id="detailId">-</strong></div>
+                    <div><label>Account</label><strong id="detailAccount">-</strong></div>
+                    <div><label>Amount</label><strong id="detailAmount">-</strong></div>
+                    <div><label>Source</label><strong id="detailSource">-</strong></div>
+                    <div><label>Location</label><strong id="detailLocation">-</strong></div>
+                    <div><label>Transaction Date</label><strong id="detailDate">-</strong></div>
+                </div>
+            </div>
+
+            <!-- MODEL ASSESSMENT -->
+            <div class="panel">
+                <h3><i class="fas fa-brain"></i> Model Assessment</h3>
+
+                <div class="model-grid">
+                    <div class="model-card">
+                        <label>Model Score</label>
+                        <h2 id="detailScore">-</h2>
+                        <p>Model-generated risk score</p>
+                    </div>
+                    <div class="model-card">
+                        <label>Risk Tier</label>
+                        <h2 id="detailRisk">-</h2>
+                        <p>Current model assessment</p>
+                    </div>
+                    <div class="model-card">
+                        <label>Model Version</label>
+                        <h2 id="detailVersion">-</h2>
+                        <p>Prediction model version</p>
+                    </div>
+                </div>
+
+                <div class="threshold-grid">
+                    <div><label>Review Threshold</label><strong id="detailThreshold1">-</strong></div>
+                    <div><label>High-Risk Threshold</label><strong id="detailThreshold2">-</strong></div>
+                </div>
+            </div>
+
+            <!-- DECISION HISTORY -->
+            <div class="panel">
+                <h3><i class="fas fa-clock-rotate-left"></i> Decision History</h3>
+                <div id="historyList" class="history-list"></div>
+            </div>
+
+            <!-- NOTES -->
+            <div class="panel">
+                <h3><i class="fas fa-note-sticky"></i> Analyst Notes</h3>
+                <div id="notesList"></div>
+
+                <div class="field note-field">
+                    <label for="noteInput">Add Investigation Note</label>
+                    <textarea id="noteInput" rows="4"
+                        placeholder="Write your investigation observations..."></textarea>
+                </div>
+                <button class="btn btn-primary" id="addNoteButton">
+                    <i class="fas fa-plus"></i> Add Note
+                </button>
+            </div>
+
+            <!-- FINAL DECISION -->
+            <div class="panel decision-panel">
+                <h3><i class="fas fa-gavel"></i> Analyst Decision</h3>
+                <p class="muted">Choose a decision after reviewing the available information.</p>
+
+                <div class="decision-buttons">
+                    <button class="btn btn-danger" id="fraudButton">
+                        <i class="fas fa-shield-halved"></i> CONFIRMED_FRAUD
+                    </button>
+                    <button class="btn btn-success" id="falsePositiveButton">
+                        <i class="fas fa-check-circle"></i> FALSE_POSITIVE
+                    </button>
+                </div>
+
+                <div id="decisionConfirm" class="confirm-box hidden">
+                    <p id="confirmText">Are you sure you want to record this decision?</p>
+                    <div class="decision-buttons">
+                        <button class="btn btn-primary" id="confirmDecision">Confirm Decision</button>
+                        <button class="btn btn-secondary" id="cancelDecision">Cancel</button>
+                    </div>
+                </div>
+
+                <p id="decisionMessage" class="message" role="status"></p>
+
+                <button class="btn btn-outline" id="watchlistButton">
+                    <i class="fas fa-eye"></i> Add Account to Watchlist
+                </button>
+            </div>
+
+        </section>
+
+        <!-- WATCHLIST FORM -->
+        <section id="watchlistView" class="hidden">
+            <button class="back-btn" id="watchlistBack">
+                <i class="fas fa-arrow-left"></i> Back to Review
+            </button>
+
+            <div class="panel watchlist-panel">
+                <h2>Add Account to Watchlist</h2>
+                <p class="muted">The selected account is filled in automatically.</p>
+
+                <div class="field">
+                    <label for="watchAccount">Account Number</label>
+                    <input id="watchAccount" type="text" readonly>
+                </div>
+
+                <div class="field">
+                    <label for="watchReason">Reason</label>
+                    <textarea id="watchReason" rows="4"
+                        placeholder="Enter the reason for monitoring this account"></textarea>
+                </div>
+
+                <button class="btn btn-primary" id="saveWatchlist">
+                    <i class="fas fa-save"></i> Save to Watchlist
+                </button>
+                <p id="watchMessage" class="message" role="status"></p>
+            </div>
+        </section>
+
+        <footer>© 2026 FraudGuard AI | Analyst Review System</footer>
+    </main>
+</div>
+
+<script src="review.js"></script>
+</body>
+</html>

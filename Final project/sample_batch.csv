@@ -1,0 +1,7 @@
+
+transaction_id,amount,transaction_type,account_id,transaction_date,merchant_id,device_id,location,payment_method
+TX001,500,online,ACC001,2026-12-01,MER001,DEV001,Kathmandu,card
+TX002,1200,offline,ACC002,2026-12-02,MER002,DEV002,Pokhara,cash
+TX003,750,online,ACC003,2026-12-03,MER003,DEV003,Lalitpur,card
+TX004,2500,online,ACC004,2026-12-04,MER004,DEV004,Bhaktapur,bank_transfer
+TX005,300,offline,ACC005,2026-12-05,MER005,DEV005,Kathmandu,cash
