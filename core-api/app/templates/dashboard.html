@@ -3,7 +3,7 @@
 {% block content %}
 <section data-page="dashboard">
   <h1 class="page-title">Live prediction dashboard</h1>
-  <p class="muted">New PaySim decisions are pushed to this page when persisted.</p>
+  <p id="dashboardFeedDescription" class="muted">New PaySim decisions are pushed to this page when persisted.</p>
   {% include "partials/disclaimer.html" %}
   <p id="socketStatus" role="status" aria-live="polite">Connecting to live feed…</p>
   <div id="dashboardMetrics" class="grid" aria-live="polite"></div>
@@ -19,3 +19,4 @@
   </section>
 </section>
 {% endblock %}
+{% block scripts %}{% if mock_feed | default(false) %}<script src="/static/js/dev_feed.js" defer></script>{% endif %}{% endblock %}

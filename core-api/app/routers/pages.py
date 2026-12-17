@@ -54,7 +54,12 @@ async def admin_dashboard(
     request: Request,
     user: CurrentUser = Depends(require_role(RoleName.ADMIN)),
 ):
-    return _render_page(request, "dashboard.html", user)
+    return _render_page(
+        request,
+        "dashboard.html",
+        user,
+        {"mock_feed": request.query_params.get("mock") == "1"},
+    )
 
 
 @router.get("/analyst", include_in_schema=False)
@@ -62,7 +67,12 @@ async def analyst_dashboard(
     request: Request,
     user: CurrentUser = Depends(require_role(RoleName.FRAUD_ANALYST)),
 ):
-    return _render_page(request, "dashboard.html", user)
+    return _render_page(
+        request,
+        "dashboard.html",
+        user,
+        {"mock_feed": request.query_params.get("mock") == "1"},
+    )
 
 
 @router.get("/dashboard", include_in_schema=False)
@@ -70,7 +80,12 @@ async def dashboard(
     request: Request,
     user: CurrentUser = Depends(require_role(*ANALYST_ROLES)),
 ):
-    return _render_page(request, "dashboard.html", user)
+    return _render_page(
+        request,
+        "dashboard.html",
+        user,
+        {"mock_feed": request.query_params.get("mock") == "1"},
+    )
 
 
 @router.get("/analyst/predictions", include_in_schema=False)

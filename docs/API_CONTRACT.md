@@ -8,6 +8,8 @@ This document describes the actual HTTP contract between `inference-service`, th
 
 The authoritative feature definitions are in `docs/FEATURE_SPEC.md`. The authoritative request and response schemas are in `shared/schemas/predict.py`.
 
+**Scope:** this is the inference and internal worker-persistence contract, not a complete catalog of browser-facing Core API routes. The Core API's live OpenAPI schema and router implementations are the source for those routes. The browser does not call `/predict` directly.
+
 ## 1. Architecture and responsibilities
 
 The backend has three relevant responsibilities:
@@ -34,6 +36,8 @@ The browser does not call `inference-service`. Internal service communication us
 | Artifact SHA-256 | `C222C4D723FA760EA10FB1511716DCF5F929A59FC70E18216629F2C6533AD65A` |
 | Review threshold | `0.6987002789974213` |
 | High-risk threshold | `0.7088562846183777` |
+
+In Docker Compose, `./models` is mounted read-only at `/srv/models`, and `MODEL_ARTIFACT_PATH` is `/srv/models/xgb-0001.joblib`. The repository-relative artifact path above identifies the same file.
 
 The model version, feature schema, feature names, and risk-tier thresholds are loaded from the model artifact. They are returned in each successful prediction response and must match the metadata registered in core-api.
 
@@ -345,6 +349,8 @@ The difference between these timestamps can be used to measure the application's
 It returns synthetic probabilities and uses mock-only thresholds of `0.30` and `0.80`.
 
 It may be used for isolated client development, but it must not be used for the final backend demonstration or reported as model output.
+
+This is separate from the dashboard's browser-only `?mock=1` development feed. That feed is implemented for UI development, bypasses API and WebSocket traffic, and is not model output or persisted data.
 ## 13. Contract maintenance
 
 The active service loads the model version and thresholds from the artifact. core-api independently checks prediction metadata against its registered `xgb-0001` model record.

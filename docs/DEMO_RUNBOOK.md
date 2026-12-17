@@ -10,19 +10,21 @@ This runbook describes how to start, verify, and demonstrate the backend platfor
 
 
 
-The platform contains three processing flows:
+The architecture contains three processing flows. The current demo covers Flow A and Flow C; Flow B is on hold:
 
 
 
 - **Flow A — PaySim:** Redis Streams, shared feature processing, XGBoost inference (`xgb-0001`), and Core API persistence.
 
-- **Flow B — NEPSE:** Synthetic floorsheet ingestion, rolling z-score and rule-based anomaly detection, and Core API persistence.
+- **Flow B — NEPSE (on hold):** Synthetic floorsheet ingestion, rolling z-score and rule-based anomaly detection, and Core API persistence.
 
 - **Flow C — CSV batch upload:** Authenticated CSV upload, validation, inference using the PaySim model, and transaction/prediction persistence.
 
 
 
 The platform provides near-real-time monitoring and decision support. It is an educational prototype, not a production financial surveillance or automated enforcement system.
+
+**Current scope:** NEPSE/Flow B is on hold at the project owner's direction. Do not start its producer or consumer as part of this demo. The section describing it below is retained for when that work is resumed.
 
 
 
@@ -37,9 +39,9 @@ The platform provides near-real-time monitoring and decision support. It is an e
 - Python 3.11 virtual environment for local tests.
 
 - Git repository checked out at the project root.
-
 - PaySim dataset at `data/raw/paysim.csv`.
-
+- Label-free replay pool at `data/replay/paysim_replay_events.csv`.
+- Model artifact at `models/xgb-0001.joblib`; Compose mounts `./models` read-only at `/srv/models` and uses `MODEL_ARTIFACT_PATH=/srv/models/xgb-0001.joblib`.
 - A configured root `.env` file.
 
 
@@ -62,7 +64,7 @@ Run commands from the repository root:
 
 ```powershell
 
-cd D:\\fraud_detection
+Set-Location 'D:\path\to\fraud_detection'
 
 ```
 
@@ -80,19 +82,19 @@ docker compose config --quiet
 
 
 
-Start the long-running services:
+Start the platform services. Keep the PaySim consumer stopped until the model is registered, seed accounts are ready, and Redis state has been primed:
 
 
 
 ```powershell
 
-docker compose up -d --build postgres redis inference-service core-api worker-paysim-consumer worker-nepse-consumer nginx
+docker compose up -d --build postgres redis inference-service core-api nginx
 
 ```
 
 
 
-The one-shot PaySim replay and NEPSE producer services are intentionally excluded from this initial startup. They can be executed separately when demonstrating ingestion.
+The PaySim consumer and replay producer are started separately after priming. There is no `full` Compose profile. NEPSE services are intentionally excluded while Flow B is on hold.
 
 
 
@@ -130,9 +132,28 @@ docker compose exec core-api alembic current
 
 The verified project revision is:
 
-
-
 `24b71bd6d6e3 (head)`
+
+## 4.1 Register the model and seed local demo users
+
+These commands are for a local development/demo database. The bootstrap operation registers the model metadata; the seed command is idempotent and requires the three role passwords to be configured in `.env`.
+
+```powershell
+docker compose exec core-api python -m app.bootstrap
+docker compose exec core-api python -m scripts.seed_dev
+```
+
+## 4.2 Prime Redis before starting the PaySim consumer
+
+The priming script uses the local dataset and host-accessible PostgreSQL/Redis URLs from `.env`. Run it from the repository root with the local virtual environment active. **`--reset` deletes Flow A Redis keys** (state, processed markers, stream, dead-letter stream, and retry counters); only use it when those demo keys can be discarded. Stop the consumer before priming.
+
+```powershell
+$env:PYTHONPATH = ".;core-api"
+python core-api\scripts\prime_replay_state.py --reset --verify
+docker compose up -d worker-paysim-consumer
+```
+
+Do not run the reset against Redis data that must be retained. The final clean-clone validation should use disposable local services.
 
 
 
@@ -293,15 +314,15 @@ The Compose replay producer reads it from:
 
 The current Compose configuration sets `PAYSIM_MAX_EVENTS=0`, which publishes the entire replay pool in chronological order.
 
-### Run the replay producer
+### Run a short paced replay
 
-Only run this when intentionally demonstrating a new replay:
+Start with a short paced replay so the recorded latency definition remains meaningful:
 
 ```powershell
-docker compose run --rm worker-paysim-replay
+docker compose run --rm -e PAYSIM_MAX_EVENTS=3000 -e PAYSIM_RATE=10 worker-paysim-replay
 ```
 
-The producer publishes all replay-pool rows to `fraud:paysim:transactions`; the consumer filters to `TRANSFER` and `CASH_OUT` for scoring.
+This publishes up to 3,000 replay rows at 10 events per second to `fraud:paysim:transactions`; the consumer filters to `TRANSFER` and `CASH_OUT` for scoring. For the entire replay pool, use `PAYSIM_MAX_EVENTS=0`; the Compose default is unpaced (`PAYSIM_RATE=0`), so do not interpret those backlog latencies as paced end-to-end latency.
 
 
 
@@ -362,6 +383,8 @@ For database verification, transactions and predictions are linked through `tran
 
 
 ## 7. Flow B — NEPSE anomaly detection
+
+**On hold:** do not run this section as part of the current demo or completion check. It is retained for later if the project owner resumes NEPSE work.
 
 
 
@@ -974,25 +997,16 @@ python -m pytest .\\inference-service\\tests -q
 
 
 
-Previously verified results:
+Latest local verification (16 Dec 2026):
 
-
-
-| Test suite | Passing tests |
-
+| Test suite | Passed |
 |---|---:|
+| Root/worker | 58 |
+| Core API | 364 |
+| Inference service | 53 |
+| **Total** | **475** |
 
-| Root/worker | 47 |
-
-| Core API | 74 |
-
-| Inference service | 13 |
-
-| **Total** | **134** |
-
-
-
-These are recorded results from the verified test runs, not a guarantee that future runs will produce identical results.
+The Core API suite was run with a newly created disposable PostgreSQL database whose name contained `test`; the database was dropped after the run. All 475 tests passed. The runs emitted deprecation warnings from the installed Starlette/FastAPI stack; these did not fail the tests.
 
 
 

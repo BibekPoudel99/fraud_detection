@@ -55,4 +55,4 @@ Recall at REVIEW by type: CASH_OUT 0.9645, TRANSFER 0.9957
 
 ## Interpretation
 
-(written by hand after the numbers above were read; none yet)
+At the frozen artifact thresholds, `xgb-0001` flagged 2,709 of 2,764 replay fraud records at the REVIEW threshold (98.01% recall) and 2,563 at HIGH_RISK (92.73% recall), with no false positives in this replay pool. These are descriptive results for the held-out synthetic PaySim replay partition; its 2.066% scored-row fraud base rate is substantially higher than the test split's 0.454%. The result is not evidence of performance on Nepalese payment traffic, and it does not replace the test-split model comparison or a real-world evaluation.

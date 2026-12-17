@@ -159,22 +159,32 @@ async function initializeDashboard(root) {
   const metrics = document.getElementById("dashboardMetrics");
   const rows = document.getElementById("livePredictions");
   const sinceOpen = { total: 0 };
+  const mockMode = new URLSearchParams(window.location.search).get("mock") === "1";
+  const mockCounts = { APPROVE: 0, REVIEW: 0, HIGH_RISK: 0 };
   let reconnectDelay = 1000;
   let socket;
 
   function showMetrics(summary) {
-    metrics.replaceChildren();
-    metrics.append(
-      createMetric("Predictions", summary.total_predictions || 0),
-      createMetric("Flagged share", `${((summary.flagged_share || 0) * 100).toFixed(2)}%`),
-      createMetric("New since opened", sinceOpen.total),
+    const cards = [
+      createMetric(
+        mockMode ? "Mock predictions" : "Predictions",
+        summary.total_predictions || 0
+      ),
+      createMetric(
+        mockMode ? "Mock flagged share" : "Flagged share",
+        `${((summary.flagged_share || 0) * 100).toFixed(2)}%`
+      )
+    ];
+    if (!mockMode) cards.push(createMetric("New since opened", sinceOpen.total));
+    cards.push(
       ...["APPROVE", "REVIEW", "HIGH_RISK"].map(tier =>
         createMetric(tier, summary.tier_counts?.[tier] || 0)
       )
     );
+    metrics.replaceChildren(...cards);
   }
 
-  function addPrediction(message, highlight = false) {
+  function addPrediction(message, highlight = false, isMock = false) {
     const empty = rows.querySelector(".empty");
     if (empty) empty.closest("tr").remove();
     const row = document.createElement("tr");
@@ -185,7 +195,7 @@ async function initializeDashboard(root) {
     appendCell(row, message.model_version);
     appendCell(row, formatTime(message.decision_written_at));
     const actionCell = document.createElement("td");
-    if (message.risk_tier === "HIGH_RISK") {
+    if (message.risk_tier === "HIGH_RISK" && !isMock) {
       const link = document.createElement("a");
       link.href = `/analyst/review/${encodeURIComponent(message.id)}`;
       link.textContent = "Review";
@@ -207,6 +217,46 @@ async function initializeDashboard(root) {
       typeof message.model_version === "string" &&
       typeof message.source === "string" &&
       typeof message.decision_written_at === "string";
+  }
+
+  function handlePrediction(message, isMock = false) {
+    if (!validPrediction(message)) return;
+    addPrediction(message, true, isMock);
+    sinceOpen.total += 1;
+    if (isMock) {
+      mockCounts[message.risk_tier] += 1;
+      const flagged = mockCounts.REVIEW + mockCounts.HIGH_RISK;
+      showMetrics({
+        total_predictions: sinceOpen.total,
+        flagged_share: flagged / sinceOpen.total,
+        tier_counts: mockCounts
+      });
+      return;
+    }
+    api("/api/dashboard/summary").then(showMetrics).catch(error => {
+      state.textContent = error.message;
+    });
+  }
+
+  if (mockMode) {
+    if (!document.querySelector('script[src="/static/js/dev_feed.js"]')) {
+      status.textContent = "Mock feed unavailable: its script was not loaded.";
+      state.textContent = "Reload this dashboard with ?mock=1 to enable the development feed.";
+      return;
+    }
+    document.getElementById("dashboardFeedDescription").textContent =
+      "Development mock mode: simulated events are not persisted and are not live model decisions.";
+    status.textContent = "Mock feed active — synthetic events only.";
+    state.textContent = "Waiting for simulated predictions; no records will be written.";
+    showMetrics({
+      total_predictions: 0,
+      flagged_share: 0,
+      tier_counts: mockCounts
+    });
+    window.addEventListener("fraud-monitor:prediction", event => {
+      handlePrediction(event.detail, true);
+    });
+    return;
   }
 
   async function loadInitial() {
@@ -243,12 +293,7 @@ async function initializeDashboard(root) {
     socket.addEventListener("message", event => {
       try {
         const message = JSON.parse(event.data);
-        if (!validPrediction(message)) return;
-        addPrediction(message, true);
-        sinceOpen.total += 1;
-        api("/api/dashboard/summary").then(showMetrics).catch(error => {
-          state.textContent = error.message;
-        });
+        handlePrediction(message);
       } catch {
         status.textContent = "A live-feed message could not be read.";
       }

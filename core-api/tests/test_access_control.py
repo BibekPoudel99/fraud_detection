@@ -599,6 +599,21 @@ async def test_whoami_rejects_anonymous_user(make_client):
     assert response.status_code == 401
 
 
+@pytest.mark.anyio
+async def test_dashboard_mock_feed_is_loaded_only_when_opted_in(make_client):
+    async with make_client(ROLE_USERS["analyst"]) as client:
+        live_dashboard = await client.get("/dashboard")
+        mock_dashboard = await client.get("/dashboard?mock=1")
+        other_query = await client.get("/dashboard?mock=true")
+
+    assert live_dashboard.status_code == 200
+    assert '/static/js/dev_feed.js' not in live_dashboard.text
+    assert mock_dashboard.status_code == 200
+    assert '/static/js/dev_feed.js' in mock_dashboard.text
+    assert other_query.status_code == 200
+    assert '/static/js/dev_feed.js' not in other_query.text
+
+
 def _registered_api_routes(routes):
     """Yield API routes recursively, including included routers."""
     from fastapi.routing import APIRoute

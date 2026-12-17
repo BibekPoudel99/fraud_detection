@@ -5,6 +5,8 @@
 **Dataset:** PaySim
 **Evaluation status:** Diagnostic evaluation; not production validation
 
+**Status note (16 Dec 2026):** This is the earlier Random Forest diagnostic report, not the current deployed model report. The deployed `xgb-0001` replay-pool evaluation is recorded in `docs/results/replay_evaluation_xgb-0001.md`; the baseline/test-split comparison remains in `docs/results/baseline_metrics.md`. Statements below that further frozen evaluation is required describe the state when this historical report was written.
+
 ## 1. Objective
 
 This report documents the Random Forest baseline and two feature-ablation
