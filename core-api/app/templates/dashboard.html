@@ -239,6 +239,9 @@
 
 
 <!-- JavaScript -->
-<script src="/static/js/app.js" defer></script>
-</body>
+{% if mock_feed %}
+<script src="/static/js/dev_feed.js" defer></script>
+{% endif %}
+
+<script src="/static/js/app.js" defer></script></body>
 </html>

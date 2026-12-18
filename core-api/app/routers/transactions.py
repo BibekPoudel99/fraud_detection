@@ -4,13 +4,13 @@
 import asyncio
 import math
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, time, timedelta, timezone
 from typing import Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import select, func
+from sqlalchemy import select, func, case
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -388,4 +388,119 @@ async def list_my_transactions(
         "limit": limit,
         "offset": offset,
         "total": total
+    }
+
+
+
+@router.get("/mine/summary")
+async def get_my_transaction_summary(
+    user: CurrentUser = Depends(require_role(RoleName.CUSTOMER)),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Return aggregate statistics for all customer-submitted transactions."""
+
+    # Select the latest prediction for each transaction.
+    latest_prediction = (
+        select(
+            FraudPrediction.transaction_id.label("transaction_id"),
+            FraudPrediction.risk_tier.label("risk_tier"),
+            func.row_number()
+            .over(
+                partition_by=FraudPrediction.transaction_id,
+                order_by=(
+                    FraudPrediction.decision_written_at.desc(),
+                    FraudPrediction.id.desc(),
+                ),
+            )
+            .label("row_number"),
+        )
+        .subquery()
+    )
+
+    latest_scores = (
+        select(
+            latest_prediction.c.transaction_id,
+            latest_prediction.c.risk_tier,
+        )
+        .where(latest_prediction.c.row_number == 1)
+        .subquery()
+    )
+
+    # Aggregate all customer transactions, not just the current page.
+    summary_result = await db.execute(
+        select(
+            func.count(Transaction.transaction_id).label("total"),
+            func.count(latest_scores.c.transaction_id).label("scored"),
+            func.count(
+                case((latest_scores.c.transaction_id.is_(None), 1))
+            ).label("not_scored"),
+            func.count(
+                case((latest_scores.c.risk_tier.in_(("REVIEW", "HIGH_RISK")), 1))
+            ).label("flagged"),
+            func.count(
+                case((latest_scores.c.risk_tier == "APPROVE", 1))
+            ).label("approve"),
+            func.count(
+                case((latest_scores.c.risk_tier == "REVIEW", 1))
+            ).label("review"),
+            func.count(
+                case((latest_scores.c.risk_tier == "HIGH_RISK", 1))
+            ).label("high_risk"),
+        )
+        .select_from(Transaction)
+        .outerjoin(
+            latest_scores,
+            latest_scores.c.transaction_id == Transaction.transaction_id,
+        )
+        .where(Transaction.owner_user_id == user.id)
+        .where(Transaction.source == "customer_submit")
+    )
+
+    summary = summary_result.one()
+
+    # Last seven UTC calendar days, including today.
+    today = datetime.now(timezone.utc).date()
+    start_date = today - timedelta(days=6)
+    start_at = datetime.combine(start_date, time.min, tzinfo=timezone.utc)
+    end_at = datetime.combine(
+        today + timedelta(days=1),
+        time.min,
+        tzinfo=timezone.utc,
+    )
+
+    activity_result = await db.execute(
+        select(
+            func.date(Transaction.created_at).label("activity_date"),
+            func.count(Transaction.transaction_id).label("transaction_count"),
+            func.coalesce(func.sum(Transaction.amount), 0.0).label("total_amount"),
+        )
+        .where(Transaction.owner_user_id == user.id)
+        .where(Transaction.source == "customer_submit")
+        .where(Transaction.created_at >= start_at)
+        .where(Transaction.created_at < end_at)
+        .group_by(func.date(Transaction.created_at))
+        .order_by(func.date(Transaction.created_at))
+    )
+
+    return {
+        "total_transactions": summary.total,
+        "scored_transactions": summary.scored,
+        "not_scored_transactions": summary.not_scored,
+        "flagged_transactions": summary.flagged,
+        "risk_distribution": {
+            "APPROVE": summary.approve,
+            "REVIEW": summary.review,
+            "HIGH_RISK": summary.high_risk,
+            "NOT_SCORED": summary.not_scored,
+        },
+        "daily_activity": [
+            {
+                "date": row.activity_date.isoformat(),
+                "transaction_count": row.transaction_count,
+                "total_amount": float(row.total_amount),
+            }
+            for row in activity_result.all()
+        ],
+        "activity_timezone": "UTC",
+        "activity_days": 7,
     }

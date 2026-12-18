@@ -7,6 +7,7 @@ let customerTransactions = [];
 let customerCurrentPage = 1;
 const customerPageSize = 10;
 let customerTotalTransactions = 0;
+let customerSummary = null;
 
 function escapeHTML(value) {
     return String(value ?? "").replace(/[&<>"']/g, char => ({
@@ -46,6 +47,13 @@ async function loadCustomerProfile() {
         const email = user.email || "";
         const initial = email.charAt(0).toUpperCase() || "C";
 
+                // Update profile section
+        document.getElementById("profileName").textContent = "Customer";
+        document.getElementById("profileCustomerId").textContent = user.id;
+        document.getElementById("profileEmail").textContent = email;
+        document.getElementById("profileAvatar").textContent = initial;
+        document.getElementById("profileStatus").textContent = "Signed in";
+
         document.getElementById("customerWelcomeName").textContent = "Customer";
         document.getElementById("customerSidebarName").textContent = "Customer";
         document.getElementById("customerSidebarEmail").textContent = email;
@@ -61,27 +69,50 @@ async function loadCustomerProfile() {
     }
 }
 
-function updateCustomerStatistics(transactions) {
-    const total = transactions.length;
+function updateCustomerStatistics(summary) {
+    document.getElementById("totalTransactions").textContent =
+        summary.total_transactions ?? 0;
 
-    const scored = transactions.filter(
-        item => item.scoring_status === "SCORED"
-    );
+    document.getElementById("scoredTransactions").textContent =
+        summary.scored_transactions ?? 0;
 
-    const unscored = transactions.filter(
-        item => item.scoring_status === "NOT_SCORED"
-    );
+    document.getElementById("flaggedTransactions").textContent =
+        summary.flagged_transactions ?? 0;
 
-    const flagged = scored.filter(item =>
-        ["REVIEW", "HIGH_RISK"].includes(
-            item.prediction?.risk_tier
-        )
-    );
+    document.getElementById("unscoredTransactions").textContent =
+        summary.not_scored_transactions ?? 0;
+}
 
-    document.getElementById("totalTransactions").textContent = total;
-    document.getElementById("scoredTransactions").textContent = scored.length;
-    document.getElementById("flaggedTransactions").textContent = flagged.length;
-    document.getElementById("unscoredTransactions").textContent = unscored.length;
+async function loadCustomerSummary() {
+    try {
+        const response = await fetch(
+            "/api/transactions/mine/summary",
+            {
+                method: "GET",
+                credentials: "same-origin",
+                headers: {
+                    "Accept": "application/json"
+                }
+            }
+        );
+
+        if (response.status === 401) {
+            window.location.href = "/login";
+            return;
+        }
+
+        if (!response.ok) {
+            throw new Error(`Request failed: ${response.status}`);
+        }
+
+        customerSummary = await response.json();
+
+        updateCustomerStatistics(customerSummary);
+        renderCustomerCharts(customerSummary);
+
+    } catch (error) {
+        console.error("Failed to load customer summary:", error);
+    }
 }
 
 
@@ -197,8 +228,6 @@ async function loadCustomerTransactions(page = 1) {
         customerTransactions = result.items ?? [];
         customerTotalTransactions = result.total ?? 0;
 
-        renderCustomerCharts(customerTransactions);
-        updateCustomerStatistics(customerTransactions);
         filterCustomerTransactions();
         renderCustomerPagination();
 
@@ -220,43 +249,53 @@ statusFilter.addEventListener("change", filterCustomerTransactions);
 
 loadCustomerTransactions();
 
+loadCustomerSummary();
 
 let customerActivityChart = null;
 let customerSecurityChart = null;
 
-function renderCustomerCharts(transactions) {
+
+function renderCustomerCharts(summary) {
     const activityCanvas = document.getElementById("customerChart");
     const securityCanvas = document.getElementById("securityChart");
 
-    if (!activityCanvas || !securityCanvas || typeof Chart === "undefined") {
+    if (
+        !summary ||
+        !activityCanvas ||
+        !securityCanvas ||
+        typeof Chart === "undefined"
+    ) {
         return;
     }
 
-    // Activity: transaction amounts grouped by date over the last 7 days.
-    const dailyTotals = new Map();
+    // Activity: daily transaction amounts for the last seven UTC days.
+    const dailyActivity = new Map();
 
-    for (let i = 6; i >= 0; i--) {
-        const date = new Date();
-        date.setHours(0, 0, 0, 0);
-        date.setDate(date.getDate() - i);
+    const activityDays = summary.activity_days ?? 7;
+    const activityTimezone = summary.activity_timezone ?? "UTC";
 
-        const key = date.toLocaleDateString("en-CA");
-        dailyTotals.set(key, 0);
+    if (activityTimezone !== "UTC") {
+        console.warn("Unexpected activity timezone:", activityTimezone);
     }
 
-    transactions.forEach(item => {
-        if (!item.created_at) return;
+    const today = new Date().toISOString().slice(0, 10);
 
-        const date = new Date(item.created_at);
-        if (Number.isNaN(date.getTime())) return;
+    const [year, month, day] = today.split("-").map(Number);
+    const todayUTC = new Date(Date.UTC(year, month - 1, day));
 
-        date.setHours(0, 0, 0, 0);
-        const key = date.toLocaleDateString("en-CA");
+    for (let i = activityDays - 1; i >= 0; i--) {
+        const date = new Date(todayUTC);
+        date.setUTCDate(date.getUTCDate() - i);
 
-        if (dailyTotals.has(key)) {
-            dailyTotals.set(
-                key,
-                dailyTotals.get(key) + Number(item.amount || 0)
+        const key = date.toISOString().slice(0, 10);
+        dailyActivity.set(key, 0);
+    }
+
+    (summary.daily_activity ?? []).forEach(item => {
+        if (dailyActivity.has(item.date)) {
+            dailyActivity.set(
+                item.date,
+                Number(item.total_amount ?? 0)
             );
         }
     });
@@ -268,15 +307,17 @@ function renderCustomerCharts(transactions) {
     customerActivityChart = new Chart(activityCanvas, {
         type: "line",
         data: {
-            labels: Array.from(dailyTotals.keys()).map(date =>
-                new Date(`${date}T00:00:00`).toLocaleDateString(
-                    undefined,
-                    { weekday: "short" }
-                )
-            ),
+            labels: Array.from(dailyActivity.keys()).map(date => {
+                const utcDate = new Date(`${date}T00:00:00Z`);
+
+                return utcDate.toLocaleDateString(undefined, {
+                    weekday: "short",
+                    timeZone: "UTC"
+                });
+            }),
             datasets: [{
                 label: "Transaction Amount (NPR)",
-                data: Array.from(dailyTotals.values()),
+                data: Array.from(dailyActivity.values()),
                 borderColor: "#3b82f6",
                 backgroundColor: "rgba(59,130,246,0.15)",
                 fill: true,
@@ -287,31 +328,22 @@ function renderCustomerCharts(transactions) {
             responsive: true,
             maintainAspectRatio: false,
             scales: {
-                y: { beginAtZero: true }
+                y: {
+                    beginAtZero: true
+                }
             }
         }
     });
 
-    // Security: group actual prediction tiers.
+    // Security: use the aggregate risk distribution from the backend.
+    const distribution = summary.risk_distribution ?? {};
+
     const counts = {
-        APPROVE: 0,
-        REVIEW: 0,
-        HIGH_RISK: 0,
-        NOT_SCORED: 0
+        APPROVE: Number(distribution.APPROVE ?? 0),
+        REVIEW: Number(distribution.REVIEW ?? 0),
+        HIGH_RISK: Number(distribution.HIGH_RISK ?? 0),
+        NOT_SCORED: Number(distribution.NOT_SCORED ?? 0)
     };
-
-    transactions.forEach(item => {
-        if (item.scoring_status !== "SCORED" || !item.prediction) {
-            counts.NOT_SCORED++;
-            return;
-        }
-
-        const tier = item.prediction.risk_tier;
-
-        if (Object.hasOwn(counts, tier)) {
-            counts[tier]++;
-        }
-    });
 
     if (customerSecurityChart) {
         customerSecurityChart.destroy();
@@ -353,7 +385,6 @@ function renderCustomerCharts(transactions) {
         }
     });
 }
-
 
 // ========================================
 // LOGOUT
@@ -478,7 +509,8 @@ transactionForm.addEventListener("submit", async (event) => {
 
         transactionForm.reset();
 
-        await loadCustomerTransactions();
+        await loadCustomerTransactions(1);
+        await loadCustomerSummary();
         
 
     } catch (error) {
@@ -522,6 +554,5 @@ function renderCustomerPagination() {
         }
     };
 }
-
 
 loadCustomerProfile();
