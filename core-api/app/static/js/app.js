@@ -142,6 +142,38 @@ function initializeNavigation() {
   });
 }
 
+function initializeLogout() {
+  const logoutForm = document.getElementById("dashboardLogoutForm");
+
+  if (!logoutForm) return;
+
+  logoutForm.addEventListener("submit", async event => {
+    event.preventDefault();
+
+    const button = logoutForm.querySelector('button[type="submit"]');
+    button.disabled = true;
+
+    try {
+      const response = await fetch(logoutForm.action, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          Accept: "application/json"
+        }
+      });
+
+      if (!response.ok) {
+        throw new Error("Unable to log out. Please try again.");
+      }
+
+      window.location.replace("/login");
+    } catch (error) {
+      button.disabled = false;
+      alert(error.message);
+    }
+  });
+}
+
 function createMetric(label, value) {
   const item = document.createElement("div");
   item.className = "metric";
@@ -474,6 +506,17 @@ async function initializeReviewDetail(root) {
       details.replaceChildren();
       const transaction = data.transaction;
       const prediction = data.prediction;
+      const confirmFraudButton = root.querySelector(
+        '[data-review-decision="CONFIRMED_FRAUD"]'
+      );
+      const falsePositiveButton = root.querySelector(
+        '[data-review-decision="FALSE_POSITIVE"]'
+      );
+
+      const isApprove = prediction.risk_tier === "APPROVE";
+
+      confirmFraudButton.hidden = false;
+      falsePositiveButton.hidden = isApprove;
       addDetail("Transaction ID", transaction.transaction_id);
       addDetail("Type", transaction.type);
       addDetail("Amount", transaction.amount);
@@ -595,82 +638,186 @@ async function initializeReviewDetail(root) {
   await load();
 }
 
+
 async function initializeUpload() {
   const form = document.getElementById("batchUploadForm");
   const fileInput = document.getElementById("batchFile");
   const state = document.getElementById("uploadState");
   const summary = document.getElementById("uploadSummary");
   const rejected = document.getElementById("rejectedRows");
+  const button = document.getElementById("batchUploadButton");
+
+  if (!form || !fileInput || !state || !summary || !rejected || !button) {
+    return;
+  }
+
   const required = [
-    "step", "type", "amount", "nameOrig", "oldbalanceOrg",
-    "newbalanceOrig", "nameDest", "oldbalanceDest", "newbalanceDest"
+    "step", "type", "amount", "nameOrig",
+    "oldbalanceOrg", "newbalanceOrig", "nameDest",
+    "oldbalanceDest", "newbalanceDest"
   ];
 
   form.addEventListener("submit", async event => {
     event.preventDefault();
-    const file = fileInput.files[0];
+
     summary.replaceChildren();
     rejected.replaceChildren();
-    if (!file) return;
+
+    const file = fileInput.files[0];
+
+    if (!file) {
+      state.textContent = "Please select a CSV file.";
+      return;
+    }
+
     if (!file.name.toLowerCase().endsWith(".csv")) {
-      state.textContent = "Choose a .csv file.";
+      state.textContent = "Only CSV files are accepted.";
       return;
     }
-    if (file.size > 20 * 1024 * 1024) {
-      state.textContent = "The file must be 20 MB or smaller.";
+
+    if (file.size === 0) {
+      state.textContent = "The selected file is empty.";
       return;
     }
+
+    if (file.size > 25 * 1024 * 1024) {
+      state.textContent = "The file exceeds the 25 MB limit.";
+      return;
+    }
+
+    button.disabled = true;
+    button.textContent = "Uploading and scoring…";
+
     try {
-      const header = (await file.slice(0, 8192).text()).split(/\r?\n/, 1)[0]
-        .replace(/^\uFEFF/, "").split(",").map(value => value.trim());
-      const missing = required.filter(column => !header.includes(column));
-      if (header.includes("isFraud") || header.includes("isFlaggedFraud")) {
-        state.textContent = "Label columns are not accepted.";
-        return;
+      const headerLine = (await file.slice(0, 8192).text())
+        .split(/\r?\n/, 1)[0]
+        .replace(/^\uFEFF/, "");
+
+      const headers = headerLine.split(",").map(value =>
+        value.trim().replace(/^"|"$/g, "")
+      );
+
+      const missing = required.filter(column => !headers.includes(column));
+      const unexpected = headers.filter(column => !required.includes(column));
+
+      if (
+        headers.includes("isFraud") ||
+        headers.includes("isFlaggedFraud")
+      ) {
+        throw new Error("Fraud label columns are not accepted.");
       }
-      if (missing.length || header.length !== required.length) {
-        state.textContent = `CSV header must contain exactly the nine PaySim columns. Missing: ${missing.join(", ") || "none"}.`;
-        return;
+
+      if (missing.length || unexpected.length || headers.length !== required.length) {
+        throw new Error(
+          `Invalid PaySim CSV headers. Missing: ${missing.join(", ") || "none"}. ` +
+          `Unexpected: ${unexpected.join(", ") || "none"}.`
+        );
       }
-      state.textContent = "Uploading and scoring…";
+
+      state.textContent = "Uploading CSV and generating predictions…";
+
       const formData = new FormData();
       formData.append("file", file);
+
       const result = await api("/api/batch-uploads", {
         method: "POST",
         body: formData
       });
-      for (const [label, value] of Object.entries({
-        Total: result.total_rows,
-        Scored: result.scored_rows,
-        Skipped: result.skipped_rows,
-        Rejected: result.rejected_rows,
-        "Model version": result.model_version
-      })) {
-        const term = document.createElement("dt");
-        term.textContent = label;
-        const description = document.createElement("dd");
-        description.textContent = String(value ?? "—");
-        summary.append(term, description);
+
+
+      const metrics = [
+        ["Total transactions", result.total_rows],
+        ["Scored", result.scored_rows],
+        ["Skipped", result.skipped_rows],
+        ["Rejected", result.rejected_rows],
+        ["Model version", result.model_version],
+        ["Feature schema", result.feature_schema_version]
+      ];
+
+      for (const [label, value] of metrics) {
+        if (value === undefined || value === null) continue;
+
+        const card = document.createElement("div");
+        card.className = "metric";
+
+        const title = document.createElement("span");
+        title.textContent = label;
+
+        const number = document.createElement("strong");
+        number.textContent = String(value);
+
+        card.append(title, number);
+        summary.appendChild(card);
       }
-      for (const [tier, count] of Object.entries(result.risk_tier_counts || {})) {
-        const term = document.createElement("dt");
-        term.textContent = `${tier} tier`;
-        const description = document.createElement("dd");
-        description.textContent = String(count);
-        summary.append(term, description);
+
+      const tierCounts = result.risk_tier_counts || {};
+
+      for (const tier of ["APPROVE", "REVIEW", "HIGH_RISK"]) {
+        const card = document.createElement("div");
+        card.className = "metric";
+
+        const title = document.createElement("span");
+        title.textContent = `${tier} predictions`;
+
+        const number = document.createElement("strong");
+        number.textContent = String(tierCounts[tier] ?? 0);
+
+        card.append(title, number);
+        summary.appendChild(card);
       }
-      for (const item of result.rejected || []) {
+      state.textContent =
+        `Batch processing completed. ${result.scored_rows} transactions scored.`;
+      showMessage("CSV batch upload completed successfully.", "success");
+
+      if (result.rejected?.length) {
+        for (const item of result.rejected) {
+          const row = document.createElement("tr");
+          appendCell(row, item.row);
+          appendCell(row, item.error);
+          rejected.appendChild(row);
+        }
+      } else {
         const row = document.createElement("tr");
-        appendCell(row, item.row);
-        appendCell(row, item.error);
+        const cell = appendCell(row, "No rejected rows.");
+        cell.colSpan = 2;
+        cell.className = "empty";
         rejected.appendChild(row);
       }
-      state.textContent = "Upload complete. Batch upload is not part of the real-time processing claim.";
+
+
+      if (result.rejected?.length) {
+        for (const item of result.rejected) {
+          const row = document.createElement("tr");
+          appendCell(row, item.row);
+          appendCell(row, item.error);
+          rejected.appendChild(row);
+        }
+      } else {
+        const row = document.createElement("tr");
+        const cell = appendCell(row, "No rejected rows.");
+        cell.colSpan = 2;
+        rejected.appendChild(row);
+      }
+
+      state.textContent =
+        `Batch processing completed. ${result.scored_rows} transactions scored.`;
+      showMessage("CSV batch upload completed successfully.", "success");
+
     } catch (error) {
-      state.textContent = error.message;
+      state.textContent = error.message || "CSV upload failed.";
+
+      const row = document.createElement("tr");
+      const cell = appendCell(row, "Upload failed. Check the error message above.");
+      cell.colSpan = 2;
+      rejected.appendChild(row);
+
+    } finally {
+      button.disabled = false;
+      button.textContent = "Upload and score";
     }
   });
 }
+
 
 function addTableRows(target, entries, emptyMessage) {
   target.replaceChildren();
@@ -1250,6 +1397,7 @@ function initializeUsers() {
 function initializePage() {
   initializeNavigation();
   initializeAuthForms();
+  initializeLogout();
   const root = document.querySelector("[data-page]");
   if (!root) return;
   const page = root.dataset.page;

@@ -15,6 +15,29 @@ function escapeHTML(value) {
     })[char]);
 }
 
+function updateCustomerStatistics(transactions) {
+    const total = transactions.length;
+
+    const scored = transactions.filter(
+        item => item.scoring_status === "SCORED"
+    );
+
+    const unscored = transactions.filter(
+        item => item.scoring_status === "NOT_SCORED"
+    );
+
+    const flagged = scored.filter(item =>
+        ["REVIEW", "HIGH_RISK"].includes(
+            item.prediction?.risk_tier
+        )
+    );
+
+    document.getElementById("totalTransactions").textContent = total;
+    document.getElementById("scoredTransactions").textContent = scored.length;
+    document.getElementById("flaggedTransactions").textContent = flagged.length;
+    document.getElementById("unscoredTransactions").textContent = unscored.length;
+}
+
 
 function displayCustomerTransactions(data) {
     if (!data.length) {
@@ -121,7 +144,9 @@ async function loadCustomerTransactions() {
         const result = await response.json();
 
         customerTransactions = result.items ?? [];
+        renderCustomerCharts(customerTransactions);
 
+        updateCustomerStatistics(customerTransactions);
         filterCustomerTransactions();
 
     } catch (error) {
@@ -142,141 +167,139 @@ statusFilter.addEventListener("change", filterCustomerTransactions);
 
 loadCustomerTransactions();
 
-// ========================================
-// TRANSACTION ACTIVITY CHART
-// ========================================
 
-new Chart(document.getElementById("customerChart"), {
+let customerActivityChart = null;
+let customerSecurityChart = null;
 
-    type: "line",
+function renderCustomerCharts(transactions) {
+    const activityCanvas = document.getElementById("customerChart");
+    const securityCanvas = document.getElementById("securityChart");
 
-    data: {
-        labels: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
-
-        datasets: [{
-            label: "Transaction Amount (NPR)",
-
-            data: [12000, 18000, 9000, 25000, 15000, 30000, 22000],
-
-            borderColor: "#3b82f6",
-
-            backgroundColor: "rgba(59,130,246,0.15)",
-
-            fill: true,
-
-            tension: 0.4
-        }]
-    },
-
-    options: {
-        responsive: true,
-        maintainAspectRatio: false,
-
-        plugins: {
-            legend: {
-                labels: {
-                    color: "#cbd5e1"
-                }
-            }
-        },
-
-        scales: {
-            x: {
-                ticks: { color: "#94a3b8" },
-                grid: { color: "#25344c" }
-            },
-
-            y: {
-                beginAtZero: true,
-                ticks: { color: "#94a3b8" },
-                grid: { color: "#25344c" }
-            }
-        }
-    }
-});
-
-
-// ========================================
-// TRANSACTION SECURITY CHART
-// ========================================
-
-new Chart(document.getElementById("securityChart"), {
-
-    type: "doughnut",
-
-    data: {
-        labels: ["Safe", "Pending", "Flagged"],
-
-        datasets: [{
-            data: [148, 6, 2],
-
-            backgroundColor: [
-                "#10b981",
-                "#f59e0b",
-                "#ef4444"
-            ],
-
-            borderWidth: 0
-        }]
-    },
-
-    options: {
-        responsive: true,
-        maintainAspectRatio: false,
-
-        plugins: {
-            legend: {
-                position: "bottom",
-
-                labels: {
-                    color: "#cbd5e1",
-                    padding: 20
-                }
-            }
-        }
-    }
-});
-
-
-// ========================================
-// REPORT SUSPICIOUS ACTIVITY
-// ========================================
-
-document.getElementById("reportForm").addEventListener("submit", function(event) {
-
-    event.preventDefault();
-
-    const transactionId =
-        document.getElementById("reportTransaction").value.trim();
-
-    const issue =
-        document.getElementById("issueType").value;
-
-    const description =
-        document.getElementById("reportDescription").value.trim();
-
-    const message =
-        document.getElementById("reportMessage");
-
-    if (!transactionId || !issue || !description) {
-        message.textContent = "Please complete all fields.";
-        message.style.color = "#f87171";
+    if (!activityCanvas || !securityCanvas || typeof Chart === "undefined") {
         return;
     }
 
-    // Frontend demo only. This does not send or save a real report.
-    console.log("Demo report submitted:", {
-        transactionId,
-        issue
+    // Activity: transaction amounts grouped by date over the last 7 days.
+    const dailyTotals = new Map();
+
+    for (let i = 6; i >= 0; i--) {
+        const date = new Date();
+        date.setHours(0, 0, 0, 0);
+        date.setDate(date.getDate() - i);
+
+        const key = date.toLocaleDateString("en-CA");
+        dailyTotals.set(key, 0);
+    }
+
+    transactions.forEach(item => {
+        if (!item.created_at) return;
+
+        const date = new Date(item.created_at);
+        if (Number.isNaN(date.getTime())) return;
+
+        date.setHours(0, 0, 0, 0);
+        const key = date.toLocaleDateString("en-CA");
+
+        if (dailyTotals.has(key)) {
+            dailyTotals.set(
+                key,
+                dailyTotals.get(key) + Number(item.amount || 0)
+            );
+        }
     });
 
-    message.textContent =
-        "Demo report submitted. Connect the backend to save and review it.";
+    if (customerActivityChart) {
+        customerActivityChart.destroy();
+    }
 
-    message.style.color = "#34d399";
+    customerActivityChart = new Chart(activityCanvas, {
+        type: "line",
+        data: {
+            labels: Array.from(dailyTotals.keys()).map(date =>
+                new Date(`${date}T00:00:00`).toLocaleDateString(
+                    undefined,
+                    { weekday: "short" }
+                )
+            ),
+            datasets: [{
+                label: "Transaction Amount (NPR)",
+                data: Array.from(dailyTotals.values()),
+                borderColor: "#3b82f6",
+                backgroundColor: "rgba(59,130,246,0.15)",
+                fill: true,
+                tension: 0.3
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+                y: { beginAtZero: true }
+            }
+        }
+    });
 
-    this.reset();
-});
+    // Security: group actual prediction tiers.
+    const counts = {
+        APPROVE: 0,
+        REVIEW: 0,
+        HIGH_RISK: 0,
+        NOT_SCORED: 0
+    };
+
+    transactions.forEach(item => {
+        if (item.scoring_status !== "SCORED" || !item.prediction) {
+            counts.NOT_SCORED++;
+            return;
+        }
+
+        const tier = item.prediction.risk_tier;
+
+        if (Object.hasOwn(counts, tier)) {
+            counts[tier]++;
+        }
+    });
+
+    if (customerSecurityChart) {
+        customerSecurityChart.destroy();
+    }
+
+    customerSecurityChart = new Chart(securityCanvas, {
+        type: "doughnut",
+        data: {
+            labels: [
+                "APPROVE",
+                "REVIEW",
+                "HIGH_RISK",
+                "NOT SCORED"
+            ],
+            datasets: [{
+                data: [
+                    counts.APPROVE,
+                    counts.REVIEW,
+                    counts.HIGH_RISK,
+                    counts.NOT_SCORED
+                ],
+                backgroundColor: [
+                    "#10b981",
+                    "#f59e0b",
+                    "#ef4444",
+                    "#64748b"
+                ],
+                borderWidth: 0
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: {
+                    position: "bottom"
+                }
+            }
+        }
+    });
+}
 
 
 // ========================================

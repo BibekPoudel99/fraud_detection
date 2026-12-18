@@ -153,3 +153,42 @@ dialog::backdrop { background: #10233f99; }
   .toolbar > * { flex: 1 1 100%; }
 }
 
+
+
+/* Batch upload results */
+#uploadSummary {
+  margin-top: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
+#uploadSummary .metric {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: .55rem;
+  min-height: 90px;
+}
+
+#uploadSummary .metric span {
+  color: #526179;
+  font-size: .9rem;
+}
+
+#uploadSummary .metric strong {
+  font-size: 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+#uploadSummary .metric:nth-child(2),
+#uploadSummary .metric:nth-child(3) {
+  border-left: 3px solid #2764ae;
+}
+
+#uploadSummary .metric:nth-child(4) {
+  border-left: 3px solid #a32626;
+}
+
+#rejectedRows .empty {
+  text-align: center;
+  padding: 1.2rem;
+}

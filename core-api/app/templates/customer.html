@@ -292,15 +292,6 @@
             <i class="fa-solid fa-money-bill-transfer"></i> My Transactions
         </a>
 
-        <a href="#alerts" class="nav-link">
-            <i class="fa-solid fa-bell"></i> My Alerts
-            <span class="alert-count">2</span>
-        </a>
-
-        <a href="#report" class="nav-link">
-            <i class="fa-solid fa-flag"></i> Report Suspicious Activity
-        </a>
-
         <a href="#profile" class="nav-link">
             <i class="fa-solid fa-user"></i> My Profile
         </a>
@@ -359,7 +350,7 @@
                     <i class="fa-solid fa-money-bill-transfer"></i>
                 </div>
                 <p>Total Transactions</p>
-                <h2>156</h2>
+                <h2 id="totalTransactions">0</h2>
                 <small>Your transaction history</small>
             </div>
 
@@ -367,27 +358,27 @@
                 <div class="customer-icon green">
                     <i class="fa-solid fa-circle-check"></i>
                 </div>
-                <p>Successful Transactions</p>
-                <h2>148</h2>
-                <small>Successfully processed</small>
+                <p>Scored Transactions</p>
+                <h2 id="scoredTransactions">0</h2>
+                <small>Successfully assessed by the model</small>
             </div>
 
             <div class="customer-stat">
                 <div class="customer-icon red">
-                    <i class="fa-solid fa-shield-exclamation"></i>
+                    <i class="fa-solid fa-shield-halved"></i>
                 </div>
-                <p>Security Alerts</p>
-                <h2>2</h2>
-                <small>Require your attention</small>
+                <p>Flagged Predictions</p>
+                <h2 id="flaggedTransactions">0</h2>
+                <small>REVIEW or HIGH_RISK predictions</small>
             </div>
 
             <div class="customer-stat">
                 <div class="customer-icon orange">
                     <i class="fa-solid fa-clock"></i>
                 </div>
-                <p>Pending Transactions</p>
-                <h2>6</h2>
-                <small>Awaiting processing</small>
+                <p>Not Scored</p>
+                <h2 id="unscoredTransactions">0</h2>
+                <small>Transactions without a prediction</small>
             </div>
 
         </section>
@@ -466,94 +457,9 @@
 
         <br>
 
-        <!-- ALERTS -->
-        <section class="customer-panel" id="alerts">
-
-            <h3>
-                <i class="fa-solid fa-triangle-exclamation"></i>
-                Security Notifications
-            </h3>
-
-            <div style="padding:15px; background:#351b25; border-radius:9px; margin-bottom:12px;">
-                <strong style="color:#fca5a5;">
-                    <i class="fa-solid fa-shield-halved"></i>
-                    Suspicious Transaction Detected
-                </strong>
-
-                <p style="color:#cbd5e1; margin-top:8px; font-size:13px;">
-                    Transaction TXN1005 has been flagged for unusual activity.
-                    Please review this transaction.
-                </p>
-            </div>
-
-            <div style="padding:15px; background:#332919; border-radius:9px;">
-                <strong style="color:#fcd34d;">
-                    <i class="fa-solid fa-bell"></i>
-                    Transaction Under Review
-                </strong>
-
-                <p style="color:#cbd5e1; margin-top:8px; font-size:13px;">
-                    Your transaction TXN1012 is currently under security review.
-                </p>
-            </div>
-
-        </section>
-
         <br>
 
-        <!-- REPORT SUSPICIOUS ACTIVITY -->
-        <section class="customer-panel" id="report">
-
-            <h3>
-                <i class="fa-solid fa-flag"></i>
-                Report Suspicious Activity
-            </h3>
-
-            <form class="report-form" id="reportForm">
-
-                <label>
-                    Transaction ID
-
-                    <input type="text"
-                        id="reportTransaction"
-                        placeholder="Example: TXN1005"
-                        required>
-                </label>
-
-                <label>
-                    Issue Type
-
-                    <select id="issueType" required>
-                        <option value="">Select an issue</option>
-                        <option value="Unauthorized transaction">Unauthorized transaction</option>
-                        <option value="Unknown payment">Unknown payment</option>
-                        <option value="Incorrect amount">Incorrect amount</option>
-                        <option value="Suspicious activity">Suspicious activity</option>
-                        <option value="Other">Other</option>
-                    </select>
-                </label>
-
-                <label>
-                    Description
-
-                    <textarea id="reportDescription"
-                        placeholder="Describe the suspicious activity..."
-                        required></textarea>
-                </label>
-
-                <button type="submit" class="primary-btn">
-                    <i class="fa-solid fa-paper-plane"></i>
-                    Submit Report
-                </button>
-
-                <p id="reportMessage" aria-live="polite"></p>
-
-            </form>
-
-        </section>
-
         <br>
-
 
                 <!-- SUBMIT TRANSACTION -->
         <section class="customer-panel" id="submit-transaction">

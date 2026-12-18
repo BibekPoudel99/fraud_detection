@@ -137,11 +137,28 @@ body {
 }
 
 .logout-link {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
     padding: 12px;
+    background: transparent;
+    border: none;
     color: #F87171;
-    font-size: 12px;
-    text-decoration: none;
+    font-family: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.logout-link:hover {
+    background: #26354B;
+    color: #FFFFFF;
+}
+
+.logout-link:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
 }
 
 /* =========================================
@@ -597,9 +614,21 @@ body {
     .menu-heading,
     .menu-link span,
     .profile-info,
-    .profile > i,
-    .logout-link {
+    .profile > i {
         display: none;
+    }
+
+    .logout-link {
+        justify-content: center;
+        padding: 12px 5px;
+    }
+
+    .logout-link span {
+        display: none;
+    }
+
+    .logout-link i {
+        font-size: 16px;
     }
 
     .menu-link {
