@@ -178,6 +178,15 @@ async def process_message(
         headers={"X-Internal-Token": INTERNAL_API_TOKEN},
         json=core_payload,
     )
+
+    if core_response.is_error:
+        logger.error(
+            "Core API rejected transaction_id=%s status=%s detail=%s",
+            transaction_id,
+            core_response.status_code,
+            core_response.text,
+        )
+
     core_response.raise_for_status()
 
     # Update destination account state only after successful persistence.
