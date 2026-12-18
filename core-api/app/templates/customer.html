@@ -435,6 +435,7 @@
 
                 <select id="statusFilter">
                     <option value="all">All Transactions</option>
+                    <option value="SCORED">Scored</option>
                     <option value="NOT_SCORED">Not Scored</option>
                 </select>
 
@@ -562,6 +563,18 @@
                 Submit a Transaction
             </h3>
 
+            
+        <section class="customer-panel" id="submit-transaction">
+            <h3>
+                <i class="fa-solid fa-money-bill-transfer"></i>
+                Simulate a Transaction
+            </h3>
+
+            <p>
+                This is a simulated transaction for experimental fraud-risk
+                assessment. It does not initiate a real payment.
+            </p>
+
             <form class="report-form" id="transactionForm">
 
                 <label>
@@ -570,43 +583,64 @@
                         <option value="">Select transaction type</option>
                         <option value="TRANSFER">Transfer</option>
                         <option value="CASH_OUT">Cash Out</option>
-                        <option value="CASH_IN">Cash In</option>
-                        <option value="PAYMENT">Payment</option>
-                        <option value="DEBIT">Debit</option>
                     </select>
                 </label>
 
                 <label>
                     Amount (NPR)
-                    <input
-                        type="number"
-                        id="transactionAmount"
-                        min="0.01"
-                        step="0.01"
-                        placeholder="Enter transaction amount"
-                        required
-                    >
+                    <input type="number" id="transactionAmount"
+                        min="0.01" step="0.01" required
+                        placeholder="Enter transaction amount">
                 </label>
 
                 <label>
                     Destination Account
-                    <input
-                        type="text"
-                        id="transactionDestination"
-                        maxlength="64"
-                        placeholder="Enter destination account"
-                        required
-                    >
+                    <input type="text" id="transactionDestination"
+                        maxlength="64" required
+                        placeholder="Enter destination account">
+                </label>
+
+                <label>
+                    Sender Balance Before (NPR)
+                    <input type="number" id="oldbalanceOrg"
+                        min="0" step="0.01" required>
+                </label>
+
+                <label>
+                    Sender Balance After (NPR)
+                    <input type="number" id="newbalanceOrig"
+                        min="0" step="0.01" required>
+                </label>
+
+                <label>
+                    Recipient Balance Before (NPR)
+                    <input type="number" id="oldbalanceDest"
+                        min="0" step="0.01" required>
+                </label>
+
+                <label>
+                    Recipient Balance After (NPR)
+                    <input type="number" id="newbalanceDest"
+                        min="0" step="0.01" required>
                 </label>
 
                 <button type="submit" class="primary-btn">
-                    <i class="fa-solid fa-paper-plane"></i>
-                    Submit Transaction
+                    <i class="fa-solid fa-shield-halved"></i>
+                    Submit and Assess Risk
                 </button>
 
                 <p id="transactionMessage" aria-live="polite"></p>
 
+                <small>
+                    Experimental model trained on synthetic PaySim data.
+                    Recipient transaction history is unavailable for this
+                    simulation. Scores are not verified fraud probabilities
+                    for Nepalese payment systems.
+                </small>
+
             </form>
+        </section>
+
 
         </section>
 

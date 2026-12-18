@@ -15,6 +15,7 @@ function escapeHTML(value) {
     })[char]);
 }
 
+
 function displayCustomerTransactions(data) {
     if (!data.length) {
         customerTable.innerHTML = `
@@ -32,6 +33,21 @@ function displayCustomerTransactions(data) {
             ? new Date(item.created_at).toLocaleString()
             : "—";
 
+        const prediction = item.prediction;
+        const status = item.scoring_status;
+
+        const statusClass = status === "SCORED"
+            ? "success"
+            : "pending";
+
+        const riskScore = prediction
+            ? `${(Number(prediction.fraud_probability) * 100).toFixed(2)}%`
+            : "—";
+
+        const riskTier = prediction
+            ? escapeHTML(prediction.risk_tier)
+            : "—";
+
         return `
             <tr>
                 <td>${escapeHTML(item.transaction_id)}</td>
@@ -39,15 +55,20 @@ function displayCustomerTransactions(data) {
                 <td>NPR ${Number(item.amount).toLocaleString("en-IN")}</td>
                 <td>${escapeHTML(item.type)}</td>
                 <td>
-                    <span class="status-badge pending">
-                        Not scored
+                    <span class="status-badge ${statusClass}">
+                        ${escapeHTML(status)}
                     </span>
                 </td>
-                <td>—</td>
+                <td>
+                    ${riskScore}
+                    <br>
+                    <small>${riskTier}</small>
+                </td>
             </tr>
         `;
     }).join("");
 }
+
 
 function filterCustomerTransactions() {
     const search = searchInput.value.trim().toLowerCase();
@@ -295,6 +316,7 @@ logoutBtn.addEventListener("click", async (event) => {
 // CUSTOMER TRANSACTION SUBMISSION
 // ========================================
 
+
 const transactionForm = document.getElementById("transactionForm");
 const transactionMessage = document.getElementById("transactionMessage");
 
@@ -312,10 +334,23 @@ transactionForm.addEventListener("submit", async (event) => {
         ),
         name_dest: document.getElementById(
             "transactionDestination"
-        ).value.trim()
+        ).value.trim(),
+
+        oldbalance_org: Number(
+            document.getElementById("oldbalanceOrg").value
+        ),
+        newbalance_orig: Number(
+            document.getElementById("newbalanceOrig").value
+        ),
+        oldbalance_dest: Number(
+            document.getElementById("oldbalanceDest").value
+        ),
+        newbalance_dest: Number(
+            document.getElementById("newbalanceDest").value
+        )
     };
 
-    transactionMessage.textContent = "Submitting transaction...";
+    transactionMessage.textContent = "Assessing transaction...";
     transactionMessage.style.color = "#94a3b8";
     submitButton.disabled = true;
 
@@ -332,15 +367,38 @@ transactionForm.addEventListener("submit", async (event) => {
 
         const result = await response.json();
 
+        if (response.status === 401) {
+            window.location.href = "/login";
+            return;
+        }
+
         if (!response.ok) {
+            const detail = Array.isArray(result.detail)
+                ? result.detail.map(error => error.msg).join(", ")
+                : result.detail;
+
             throw new Error(
-                result.detail || `Request failed: ${response.status}`
+                detail || `Request failed: ${response.status}`
             );
         }
 
-        transactionMessage.textContent =
-            "Transaction submitted successfully. It has not been fraud-scored.";
-        transactionMessage.style.color = "#10b981";
+        if (result.prediction) {
+            const probability = (
+                Number(result.prediction.fraud_probability) * 100
+            ).toFixed(2);
+
+            transactionMessage.textContent =
+                `Transaction scored successfully. ` +
+                `Risk: ${result.prediction.risk_tier}. ` +
+                `Fraud score: ${probability}%. ` +
+                `Model: ${result.prediction.model_version}.`;
+
+        } else {
+            transactionMessage.textContent =
+                "Transaction submitted but no prediction was returned.";
+        }
+
+        transactionMessage.style.color = "#34d399";
 
         transactionForm.reset();
 
@@ -351,6 +409,7 @@ transactionForm.addEventListener("submit", async (event) => {
 
         transactionMessage.textContent =
             error.message || "Unable to submit transaction.";
+
         transactionMessage.style.color = "#ef4444";
 
     } finally {

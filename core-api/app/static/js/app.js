@@ -485,7 +485,19 @@ async function initializeReviewDetail(root) {
       addDetail("High-risk threshold", prediction.threshold_high_risk);
       addDetail("Model version", prediction.model_version);
       addDetail("Review status", data.review_status);
-      quickAdd.href = `/watchlist?account=${encodeURIComponent(transaction.name_orig || transaction.name_dest || "")}`;
+      const account = transaction.name_orig || transaction.name_dest || "";
+
+      const reason =
+        `Flagged transaction ${transaction.transaction_id} (${transaction.type}). ` +
+        `Risk tier: ${prediction.risk_tier}. ` +
+        `Model score: ${(Number(prediction.fraud_probability) * 100).toFixed(1)}%.`;
+
+      const params = new URLSearchParams({
+        account,
+        reason
+      });
+
+      quickAdd.href = `/watchlist?${params.toString()}`;
       historyList.replaceChildren();
       for (const entry of data.audit_history) {
         const item = document.createElement("li");
@@ -546,17 +558,38 @@ async function initializeReviewDetail(root) {
   });
   document.getElementById("reviewNoteForm").addEventListener("submit", async event => {
     event.preventDefault();
-    const body = new FormData(event.currentTarget).get("body").trim();
+
+    const form = event.currentTarget;
+    const body = new FormData(form).get("body").trim();
+
+    if (!body) return;
+
+    const submitButton = form.querySelector('button[type="submit"]');
+    submitButton.disabled = true;
+
     try {
-      await api(`/api/reviews/${encodeURIComponent(id)}/notes`, {
+      const savedNote = await api(`/api/reviews/${encodeURIComponent(id)}/notes`, {
         method: "POST",
         body: JSON.stringify({ body })
       });
-      event.currentTarget.reset();
-      await load();
+
+      // Remove the empty-state message, if present.
+      const emptyMessage = notesList.querySelector(".empty-notes");
+      if (emptyMessage) emptyMessage.remove();
+
+      // Add the server-confirmed note to the page immediately.
+      const item = document.createElement("li");
+      item.textContent =
+        `${savedNote.body} · ${formatTime(savedNote.created_at)}`;
+
+      notesList.appendChild(item);
+      form.reset();
+
       showMessage("Investigation note added.", "success");
     } catch (error) {
       showMessage(error.message);
+    } finally {
+      submitButton.disabled = false;
     }
   });
   await load();

@@ -21,8 +21,8 @@
  * Backend must enforce role permissions and validation.
  */
 
-const API_BASE = "http://localhost:8080";
-const WATCHLIST_ENDPOINT = "/watchlist";
+const API_BASE = "";
+const WATCHLIST_ENDPOINT = "api/watchlist";
 const PAGE_SIZE = 10;
 
 const STATUS_FALLBACK = [
@@ -43,6 +43,7 @@ let currentPage = 1;
 let totalPages = 1;
 let editingEntryId = null;
 let requestInProgress = false;
+let watchlistEntries = new Map();
 
 const el = {
     message: document.getElementById("wlMessage"),
@@ -74,6 +75,19 @@ const el = {
     updateButton: document.getElementById("wlUpdateButton"),
     cancelEdit: document.getElementById("wlCancelEdit")
 };
+
+const params = new URLSearchParams(window.location.search);
+
+const accountPrefill = params.get("account");
+const reasonPrefill = params.get("reason");
+
+if (accountPrefill) {
+    el.account.value = accountPrefill;
+}
+
+if (reasonPrefill) {
+    el.reason.value = reasonPrefill;
+}
 
 // --------------------------------------------------
 // Status options
@@ -191,7 +205,7 @@ async function apiRequest(path, options = {}) {
     const response = await fetch(`${API_BASE}${path}`, {
         ...options,
         headers,
-        credentials: "include"
+        credentials: "same-origin"
     });
 
     if (response.status === 204) {
@@ -365,7 +379,8 @@ function buildListUrl() {
     params.set("page_size", PAGE_SIZE);
 
     if (el.search.value.trim()) {
-        params.set("q", el.search.value.trim());
+        params.set("account", el.search.value.trim());
+
     }
 
     if (el.statusFilter.value) {
@@ -373,11 +388,11 @@ function buildListUrl() {
     }
 
     if (el.from.value) {
-        params.set("from", el.from.value);
+        params.set("date_from", el.from.value);
     }
 
     if (el.to.value) {
-        params.set("to", el.to.value);
+        params.set("date_to", el.to.value);
     }
 
     return `${WATCHLIST_ENDPOINT}?${params.toString()}`;
@@ -401,6 +416,12 @@ async function loadWatchlist() {
                 data?.entries ||
                 data?.watchlist ||
                 []
+            );
+            watchlistEntries = new Map(
+                entries.map(entry => [
+                    String(entry.id ?? entry.entry_id),
+                    entry
+                ])
             );
 
         const total = Array.isArray(data)
@@ -585,44 +606,28 @@ async function openEditModal(id) {
 
     clearMessage();
 
-    try {
-        // Load the selected entry so the edit form uses
-        // current server data rather than table display data.
-        const entry = await apiRequest(
-            `${WATCHLIST_ENDPOINT}/${encodeURIComponent(id)}`
-        );
+    const entry = watchlistEntries.get(String(id));
 
-        editingEntryId = id;
-
-        el.editAccount.value = entry.account ?? "";
-        el.editStatus.value = entry.status ?? "ACTIVE";
-        el.editReason.value = entry.reason ?? "";
-
-        const addedBy =
-            entry.added_by_email ??
-            entry.added_by?.email ??
-            entry.added_by ??
-            "—";
-
-        const createdAt =
-            entry.created_at ??
-            entry.date_added ??
-            "—";
-
-        const updatedAt =
-            entry.updated_at ??
-            entry.last_updated ??
-            "—";
-
-        el.editMetadata.textContent =
-            `Added by: ${addedBy} | Added: ${createdAt} | Updated: ${updatedAt}`;
-
-        el.modal.classList.add("open");
-        el.modal.setAttribute("aria-hidden", "false");
-
-    } catch (error) {
-        showMessage(error.message, "error");
+    if (!entry) {
+        showMessage("Could not find the selected watchlist entry. Reload the list.", "error");
+        return;
     }
+
+    editingEntryId = String(id);
+
+    el.editAccount.value = entry.account ?? "";
+    el.editStatus.value = entry.status ?? "ACTIVE";
+    el.editReason.value = entry.reason ?? "";
+
+    const addedBy = entry.added_by_email ?? "—";
+    const createdAt = entry.created_at ?? "—";
+    const updatedAt = entry.updated_at ?? "—";
+
+    el.editMetadata.textContent =
+        `Added by: ${addedBy} | Added: ${createdAt} | Updated: ${updatedAt}`;
+
+    el.modal.classList.add("open");
+    el.modal.setAttribute("aria-hidden", "false");
 }
 
 function closeEditModal() {

@@ -80,6 +80,8 @@
       - ./models:/srv/models:ro
     expose:
       - "8001"
+    ports:
+      - "127.0.0.1:8001:8001"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
       interval: 15s
