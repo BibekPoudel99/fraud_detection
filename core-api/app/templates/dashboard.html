@@ -56,12 +56,31 @@
                 <span>Watchlist</span>
             </a>
 
+            <a href="/notes" class="menu-link">
+                <i class="fas fa-note-sticky"></i>
+                <span>Working Notes</span>
+            </a>
+
+            <a href="/upload" class="menu-link">
+                <i class="fas fa-file-arrow-up"></i>
+                <span>CSV Upload</span>
+            </a>
+
+            <a href="/models" class="menu-link">
+                <i class="fas fa-cubes"></i>
+                <span>Models &amp; ETL</span>
+            </a>
+
             <p class="menu-heading">MANAGEMENT</p>
 
             {% if current_user.role == 'admin' %}
             <a href="/reports" class="menu-link">
                 <i class="fas fa-file-lines"></i>
                 <span>Reports</span>
+            </a>
+            <a href="/admin/user-management" class="menu-link">
+                <i class="fas fa-users-gear"></i>
+                <span>User Management</span>
             </a>
             {% endif %}
 

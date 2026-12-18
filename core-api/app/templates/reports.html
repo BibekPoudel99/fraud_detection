@@ -6,8 +6,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Admin Reports | FraudGuard AI</title>
 
-    <link rel="stylesheet" href="./reports.css">
-    <link rel="stylesheet" href="./print.css" media="print">
+    <link rel="stylesheet" href="/static/css/reports.css">
+    <link rel="stylesheet" href="/static/css/print.css" media="print">
 
     <link rel="stylesheet"
           href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
@@ -25,6 +25,9 @@
         </div>
 
         <div class="header-actions no-print">
+            <a class="btn btn-secondary" href="/dashboard" aria-label="Back to dashboard">
+                <i class="fas fa-arrow-left"></i> Back to Dashboard
+            </a>
             <span class="online-status">
                 <span class="online-dot"></span> System Online
             </span>
@@ -256,6 +259,6 @@
 
 </main>
 
-<script src="./reports.js"></script>
+<script src="/static/js/reports.js" defer></script>
 </body>
 </html>

@@ -1,5 +1,11 @@
 ﻿"""Admin Users CRUD API and service acceptance tests."""
+import asyncio
+import os
 
+from fastapi import HTTPException
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from app.services import users as users_service
 from datetime import datetime, timezone
 
 import pytest
@@ -619,3 +625,109 @@ async def test_delete_user_with_audit_log_soft_deletes(
     assert retained is not None
     assert retained.is_active is False
     assert retained.deleted_at is not None
+
+
+@pytest.mark.anyio
+async def test_concurrent_admin_removal_cannot_remove_all_admins(
+    db_session,
+    monkeypatch,
+):
+    database_url = os.environ["TEST_DATABASE_URL"]
+
+    # Create two active administrators.
+    admin_a = await add_user(
+        db_session, "concurrent-admin-a@test.local", "admin"
+    )
+    admin_b = await add_user(
+        db_session, "concurrent-admin-b@test.local", "admin"
+    )
+
+    admin_a_id = admin_a.id
+    admin_b_id = admin_b.id
+    await db_session.commit()
+
+    # Both operations must reach the locking function before either proceeds.
+    original_lock = users_service._lock_active_admins
+    arrived = 0
+    arrival_lock = asyncio.Lock()
+    both_arrived = asyncio.Event()
+
+    async def synchronized_lock(db):
+        nonlocal arrived
+
+        async with arrival_lock:
+            arrived += 1
+            if arrived == 2:
+                both_arrived.set()
+
+        await both_arrived.wait()
+        return await original_lock(db)
+
+    monkeypatch.setattr(
+        users_service,
+        "_lock_active_admins",
+        synchronized_lock,
+    )
+
+    # Independent sessions are essential for real database concurrency.
+    engine = create_async_engine(database_url)
+    session_factory = async_sessionmaker(
+        engine,
+        expire_on_commit=False,
+    )
+
+    actor = CurrentUser(
+        id=999999,
+        email="external-admin@test.local",
+        role="admin",
+    )
+
+    async def remove_admin(admin_id):
+        async with session_factory() as session:
+            try:
+                result = await users_service.delete_user(
+                    session, actor, admin_id
+                )
+                await session.commit()
+                return ("success", result)
+
+            except HTTPException as exc:
+                await session.rollback()
+                return ("rejected", exc.status_code, exc.detail)
+
+            except Exception:
+                await session.rollback()
+                raise
+
+    try:
+        results = await asyncio.gather(
+            remove_admin(admin_a_id),
+            remove_admin(admin_b_id),
+        )
+
+        # Exactly one removal should succeed.
+        assert sum(result[0] == "success" for result in results) == 1
+        assert sum(result[0] == "rejected" for result in results) == 1
+
+        rejected = next(
+            result for result in results if result[0] == "rejected"
+        )
+        assert rejected[1] == 409
+        assert "last active administrator" in rejected[2]
+
+        # The database must retain exactly one active administrator.
+        async with session_factory() as session:
+            remaining_admins = await session.scalars(
+                select(User.id)
+                .join(Role, User.role_id == Role.id)
+                .where(
+                    Role.name == "admin",
+                    User.is_active.is_(True),
+                    User.deleted_at.is_(None),
+                )
+            )
+
+            assert len(list(remaining_admins)) == 1
+
+    finally:
+        await engine.dispose()
