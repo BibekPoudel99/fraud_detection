@@ -4,6 +4,9 @@ const searchInput = document.getElementById("searchInput");
 const statusFilter = document.getElementById("statusFilter");
 
 let customerTransactions = [];
+let customerCurrentPage = 1;
+const customerPageSize = 10;
+let customerTotalTransactions = 0;
 
 function escapeHTML(value) {
     return String(value ?? "").replace(/[&<>"']/g, char => ({
@@ -13,6 +16,49 @@ function escapeHTML(value) {
         '"': "&quot;",
         "'": "&#39;"
     })[char]);
+}
+
+async function loadCustomerProfile() {
+    try {
+        const response = await fetch("/whoami", {
+            method: "GET",
+            credentials: "same-origin",
+            headers: {
+                "Accept": "application/json"
+            }
+        });
+
+        if (response.status === 401) {
+            window.location.href = "/login";
+            return;
+        }
+
+        if (!response.ok) {
+            throw new Error(`Request failed: ${response.status}`);
+        }
+
+        const user = await response.json();
+
+        if (user.role !== "customer") {
+            throw new Error("Authenticated account is not a customer.");
+        }
+
+        const email = user.email || "";
+        const initial = email.charAt(0).toUpperCase() || "C";
+
+        document.getElementById("customerWelcomeName").textContent = "Customer";
+        document.getElementById("customerSidebarName").textContent = "Customer";
+        document.getElementById("customerSidebarEmail").textContent = email;
+        document.getElementById("customerHeaderAvatar").textContent = initial;
+
+    } catch (error) {
+        console.error("Failed to load customer profile:", error);
+
+        document.getElementById("profileName").textContent = "Unavailable";
+        document.getElementById("profileCustomerId").textContent = "—";
+        document.getElementById("profileEmail").textContent = "Unable to load";
+        document.getElementById("profileStatus").textContent = "Unavailable";
+    }
 }
 
 function updateCustomerStatistics(transactions) {
@@ -111,7 +157,10 @@ function filterCustomerTransactions() {
     displayCustomerTransactions(filtered);
 }
 
-async function loadCustomerTransactions() {
+
+async function loadCustomerTransactions(page = 1) {
+    customerCurrentPage = page;
+
     customerTable.innerHTML = `
         <tr>
             <td colspan="6" style="text-align:center;padding:25px;">
@@ -121,8 +170,10 @@ async function loadCustomerTransactions() {
     `;
 
     try {
+        const offset = (customerCurrentPage - 1) * customerPageSize;
+
         const response = await fetch(
-            "/api/transactions/mine?limit=100&offset=0",
+            `/api/transactions/mine?limit=${customerPageSize}&offset=${offset}`,
             {
                 method: "GET",
                 credentials: "same-origin",
@@ -144,10 +195,12 @@ async function loadCustomerTransactions() {
         const result = await response.json();
 
         customerTransactions = result.items ?? [];
-        renderCustomerCharts(customerTransactions);
+        customerTotalTransactions = result.total ?? 0;
 
+        renderCustomerCharts(customerTransactions);
         updateCustomerStatistics(customerTransactions);
         filterCustomerTransactions();
+        renderCustomerPagination();
 
     } catch (error) {
         console.error("Failed to load customer transactions:", error);
@@ -426,6 +479,7 @@ transactionForm.addEventListener("submit", async (event) => {
         transactionForm.reset();
 
         await loadCustomerTransactions();
+        
 
     } catch (error) {
         console.error("Transaction submission failed:", error);
@@ -439,3 +493,35 @@ transactionForm.addEventListener("submit", async (event) => {
         submitButton.disabled = false;
     }
 });
+
+function renderCustomerPagination() {
+    const totalPages = Math.max(
+        1,
+        Math.ceil(customerTotalTransactions / customerPageSize)
+    );
+
+    const previousButton = document.getElementById("previousPage");
+    const nextButton = document.getElementById("nextPage");
+    const pageInfo = document.getElementById("pageInfo");
+
+    previousButton.disabled = customerCurrentPage <= 1;
+    nextButton.disabled = customerCurrentPage >= totalPages;
+
+    pageInfo.textContent =
+        `Page ${customerCurrentPage} of ${totalPages} (${customerTotalTransactions} transactions)`;
+
+    previousButton.onclick = () => {
+        if (customerCurrentPage > 1) {
+            loadCustomerTransactions(customerCurrentPage - 1);
+        }
+    };
+
+    nextButton.onclick = () => {
+        if (customerCurrentPage < totalPages) {
+            loadCustomerTransactions(customerCurrentPage + 1);
+        }
+    };
+}
+
+
+loadCustomerProfile();

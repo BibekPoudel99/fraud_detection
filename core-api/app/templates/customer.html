@@ -303,8 +303,8 @@
         <div class="sidebar-bottom">
             <i class="fa-solid fa-circle-user"></i>
             <div>
-                <strong>himal airee</strong>
-                <small>Customer Account</small>
+                <strong id="customerSidebarName">Customer</strong>
+                <small id="customerSidebarEmail">Loading...</small>
             </div>
         </div>
 
@@ -317,30 +317,16 @@
         <header class="topbar">
 
             <div class="customer-welcome">
-                <h4>Welcome back, himal airee!</h4>
+                <h4>Welcome back, <span id="customerWelcomeName">Customer</span>!</h4>
                 <p>Monitor your transactions and keep your account secure.</p>
             </div>
 
             <div class="top-actions">
-
-                <span class="live-status">
-                    <span class="live-dot"></span> Account Secure
-                </span>
-
-                <i class="fa-regular fa-bell notification"></i>
-
-                <span class="avatar">H</span>
-
+                <span class="avatar" id="customerHeaderAvatar">C</span>
             </div>
 
         </header>
 
-        <!-- ACCOUNT BALANCE -->
-        <section class="balance-card">
-            <p><i class="fa-solid fa-wallet"></i> Account Overview</p>
-            <h2>NPR 125,450.00</h2>
-            <small>Illustrative account balance</small>
-        </section>
 
         <!-- STATISTICS -->
         <section class="customer-stats">
@@ -452,22 +438,23 @@
                 </table>
 
             </div>
+            <div class="customer-pagination" id="customerPagination">
+                <button type="button" id="previousPage" disabled>
+                    Previous
+                </button>
+
+                <span id="pageInfo">Page 1 of 1</span>
+
+                <button type="button" id="nextPage" disabled>
+                    Next
+                </button>
+            </div>
 
         </section>
 
         <br>
 
         <br>
-
-        <br>
-
-                <!-- SUBMIT TRANSACTION -->
-        <section class="customer-panel" id="submit-transaction">
-
-            <h3>
-                <i class="fa-solid fa-money-bill-transfer"></i>
-                Submit a Transaction
-            </h3>
 
             
         <section class="customer-panel" id="submit-transaction">
@@ -551,6 +538,7 @@
         </section>
 
         <!-- PROFILE -->
+        <!-- PROFILE -->
         <section class="customer-panel" id="profile">
 
             <h3>
@@ -560,19 +548,19 @@
 
             <div class="profile-info">
 
-                <div class="profile-avatar">R</div>
+                <div class="profile-avatar" id="profileAvatar">C</div>
 
                 <div>
-                    <strong>himal </strong>
-                    <p>Customer ID: CUS1001</p>
-                    <p>ram@example.com</p>
+                    <strong id="profileName">Loading...</strong>
+                    <p>Customer ID: <span id="profileCustomerId">—</span></p>
+                    <p id="profileEmail">Loading...</p>
                 </div>
 
             </div>
 
             <p style="color:#94a3b8; font-size:13px;">
                 Account status:
-                <span style="color:#34d399;">Active</span>
+                <span id="profileStatus" style="color:#34d399;">Checking...</span>
             </p>
 
         </section>

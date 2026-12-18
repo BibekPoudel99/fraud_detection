@@ -10,7 +10,7 @@ from typing import Literal
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -314,6 +314,14 @@ async def list_my_transactions(
 ) -> dict:
     """Return customer-owned transactions with their latest prediction."""
 
+    count_result = await db.execute(
+        select(func.count())
+        .select_from(Transaction)
+        .where(Transaction.owner_user_id == user.id)
+        .where(Transaction.source == "customer_submit")
+    )
+    total = count_result.scalar_one()
+
     result = await db.execute(
         select(Transaction)
         .where(Transaction.owner_user_id == user.id)
@@ -379,4 +387,5 @@ async def list_my_transactions(
         ],
         "limit": limit,
         "offset": offset,
+        "total": total
     }
