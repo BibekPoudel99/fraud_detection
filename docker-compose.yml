@@ -1,4 +1,4 @@
-﻿services:
+services:
   postgres:
     restart: unless-stopped
     image: postgres:16-alpine
@@ -80,6 +80,8 @@
       - ./models:/srv/models:ro
     expose:
       - "8001"
+    ports:
+      - "127.0.0.1:8001:8001"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
       interval: 15s
@@ -88,6 +90,7 @@
       start_period: 30s
 
   worker-paysim-replay:
+    profiles: ["paysim-replay"]
     build:
       context: .
       dockerfile: workers/Dockerfile
@@ -105,6 +108,7 @@
         condition: service_healthy
 
   worker-paysim-consumer:
+    profiles: ["paysim-consumer"]
     restart: unless-stopped
     build:
       context: .
@@ -125,6 +129,7 @@
         condition: service_healthy
 
   worker-nepse-producer:
+    profiles: ["nepse"]
     build:
       context: .
       dockerfile: workers/Dockerfile
@@ -139,6 +144,7 @@
         condition: service_healthy
 
   worker-nepse-consumer:
+    profiles: ["nepse"]
     restart: unless-stopped
     build:
       context: .

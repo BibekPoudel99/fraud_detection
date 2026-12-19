@@ -282,10 +282,13 @@ async def record_review_decision(
 
     prediction, transaction = row
 
-    if prediction.risk_tier == "APPROVE":
+    if (
+        prediction.risk_tier == "APPROVE"
+        and payload.review_status == "FALSE_POSITIVE"
+    ):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="APPROVE predictions cannot enter the review workflow",
+            detail="APPROVE predictions cannot be marked as false positives",
         )
 
     try:

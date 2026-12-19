@@ -233,6 +233,39 @@ async def test_duplicate_delivery_is_idempotent(make_client, db_session):
 
 
 @pytest.mark.anyio
+async def test_duplicate_delivery_with_changed_processing_metadata_is_idempotent(
+    make_client,
+    db_session,
+):
+    await register_model(db_session)
+
+    payload = valid_payload()
+    retry_payload = {
+        **payload,
+        "inference_ms": 15.75,
+        "event_ingested_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+    async with make_client() as client:
+        first = await client.post(
+            "/internal/predictions",
+            json=payload,
+            headers={"X-Internal-Token": TOKEN},
+        )
+
+        second = await client.post(
+            "/internal/predictions",
+            json=retry_payload,
+            headers={"X-Internal-Token": TOKEN},
+        )
+
+    assert first.status_code == 201
+    assert second.status_code == 200
+    assert first.json()["prediction_id"] == second.json()["prediction_id"]
+    assert second.json()["created"] is False
+    
+
+@pytest.mark.anyio
 async def test_only_new_committed_predictions_are_broadcast(
     make_client,
     db_session,

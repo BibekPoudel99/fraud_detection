@@ -1,322 +1,83 @@
 
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+{% extends "base.html" %}
 
-    <title>CSV Upload | FraudGuard AI</title>
+{% block title %}CSV Batch Analysis | Fraud Monitor{% endblock %}
 
-    <link rel="stylesheet" href="./upload.css">
+{% block content %}
+<section data-page="upload">
+  <header>
+    <h1 class="page-title">CSV Batch Analysis</h1>
+    <p class="muted">
+      Upload a PaySim-compatible transaction dataset for batch fraud scoring.
+    </p>
+  </header>
 
-    <link rel="stylesheet"
-          href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
-</head>
+  <div class="disclaimer">
+    Batch analysis is separate from real-time transaction monitoring.
+    Uploaded records are scored using the available model and its current
+    feature schema. A prediction is not proof of fraud.
+  </div>
 
-<body>
+  <section class="card">
+    <h2>Upload transaction dataset</h2>
+    <p class="muted">
+      Required: exactly nine PaySim transaction columns.
+      Maximum file size: 25 MB.
+    </p>
 
-<main class="main-content">
+    <p>
+      <a href="/static/sample_batch.csv" download>
+        Download sample CSV
+      </a>
+    </p>
 
-    <!-- PAGE HEADER -->
-    <header class="page-header">
-        <div>
-            <span class="page-label">FRAUDGUARD AI / DATA MANAGEMENT</span>
-            <h1>CSV Dataset Upload</h1>
-            <p>Upload and validate transaction data for fraud detection.</p>
-        </div>
+    <form id="batchUploadForm">
+      <div class="field">
+        <label for="batchFile">Choose CSV file</label>
+        <input
+          type="file"
+          id="batchFile"
+          name="file"
+          accept=".csv,text/csv"
+          required
+        >
+      </div>
 
-        <div class="header-status">
-            <span class="status-dot"></span>
-            System Online
-        </div>
-    </header>
+      <div class="toolbar" style="margin-top: 1rem">
+        <button type="submit" id="batchUploadButton">
+          Upload and score
+        </button>
+      </div>
+    </form>
 
+    <p id="uploadState" role="status" aria-live="polite"></p>
+  </section>
 
-    <!-- DISCLAIMER -->
-    <div class="disclaimer">
-        <i class="fas fa-circle-info"></i>
-        <p>
-            A model assessment is not proof of fraud.
-            Review suspicious transactions before taking action.
-        </p>
+  <section class="card" aria-labelledby="uploadSummaryHeading">
+    <h2 id="uploadSummaryHeading">Batch results</h2>
+    <dl id="uploadSummary" class="grid"></dl>
+  </section>
+
+  <section class="card">
+    <h2>Rejected rows</h2>
+    <p class="muted">
+      Only the first 100 rejected-row details are returned by the server.
+    </p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">CSV row</th>
+            <th scope="col">Reason</th>
+          </tr>
+        </thead>
+        <tbody id="rejectedRows">
+          <tr>
+            <td colspan="2">No upload processed yet.</td>
+          </tr>
+        </tbody>
+      </table>
     </div>
-
-
-    <!-- SUMMARY CARDS -->
-    <section class="stats-grid">
-
-        <div class="stat-card">
-            <div class="stat-icon blue">
-                <i class="fas fa-file-csv"></i>
-            </div>
-            <div>
-                <p>Selected Files</p>
-                <h2 id="fileCount">0</h2>
-            </div>
-        </div>
-
-        <div class="stat-card">
-            <div class="stat-icon green">
-                <i class="fas fa-table"></i>
-            </div>
-            <div>
-                <p>Total Records</p>
-                <h2 id="recordCount">0</h2>
-            </div>
-        </div>
-
-        <div class="stat-card">
-            <div class="stat-icon orange">
-                <i class="fas fa-columns"></i>
-            </div>
-            <div>
-                <p>Total Columns</p>
-                <h2 id="columnCount">0</h2>
-            </div>
-        </div>
-
-        <div class="stat-card">
-            <div class="stat-icon purple">
-                <i class="fas fa-shield-halved"></i>
-            </div>
-            <div>
-                <p>Validation Status</p>
-                <h2 id="validationStatus">Waiting</h2>
-            </div>
-        </div>
-
-    </section>
-
-
-    <!-- CSV UPLOAD CARD -->
-    <section class="content-card">
-
-        <div class="card-header">
-            <div>
-                <h2>
-                    <i class="fas fa-cloud-arrow-up"></i>
-                    Upload Transaction Dataset
-                </h2>
-                <p>Select a CSV file containing financial transaction records.</p>
-            </div>
-
-            <span class="file-type">CSV ONLY</span>
-        </div>
-
-
-        <!-- DROP ZONE -->
-        <div class="drop-zone" id="dropZone">
-
-            <input type="file"
-                   id="csvFile"
-                   accept=".csv,text/csv"
-                   hidden>
-
-            <div class="upload-icon">
-                <i class="fas fa-cloud-arrow-up"></i>
-            </div>
-
-            <h3>Drag and drop your CSV file here</h3>
-
-            <p>or browse files from your computer</p>
-
-            <button type="button" class="primary-btn" id="browseBtn">
-                <i class="fas fa-folder-open"></i>
-                Browse CSV File
-            </button>
-
-            <small>Supported format: CSV | Maximum size: 20 MB</small>
-
-        </div>
-
-
-        <!-- SELECTED FILE -->
-        <div class="selected-file" id="selectedFile" hidden>
-
-            <div class="csv-file-icon">
-                <i class="fas fa-file-csv"></i>
-            </div>
-
-            <div class="file-information">
-                <strong id="fileName">filename.csv</strong>
-                <span id="fileSize">0 KB</span>
-            </div>
-
-            <span class="selected-status">
-                <i class="fas fa-check-circle"></i>
-                Selected
-            </span>
-
-            <button type="button" id="removeBtn" class="remove-btn"
-                    aria-label="Remove selected file">
-                <i class="fas fa-trash"></i>
-            </button>
-
-        </div>
-
-
-        <!-- ACTION BUTTONS -->
-        <div class="upload-actions">
-
-            <button type="button" class="secondary-btn"
-                    id="validateBtn" disabled>
-                <i class="fas fa-check-double"></i>
-                Validate CSV
-            </button>
-
-            <button type="button" class="primary-btn"
-                    id="processBtn" disabled>
-                <i class="fas fa-shield-halved"></i>
-                Prepare for Analysis
-            </button>
-
-        </div>
-
-
-        <!-- MESSAGE -->
-        <div id="message" class="message" role="status"
-             aria-live="polite" hidden></div>
-
-    </section>
-
-
-    <!-- CSV REQUIREMENTS -->
-    <section class="content-card">
-
-        <div class="card-header">
-            <div>
-                <h2>
-                    <i class="fas fa-clipboard-check"></i>
-                    Dataset Requirements
-                </h2>
-                <p>Check your CSV file before starting the analysis.</p>
-            </div>
-        </div>
-
-        <div class="requirements-grid">
-
-            <div class="requirement">
-                <i class="fas fa-circle-check"></i>
-                <span>CSV file format only</span>
-            </div>
-
-            <div class="requirement">
-                <i class="fas fa-circle-check"></i>
-                <span>First row must contain column headers</span>
-            </div>
-
-            <div class="requirement">
-                <i class="fas fa-circle-check"></i>
-                <span>Consistent number of columns</span>
-            </div>
-
-            <div class="requirement">
-                <i class="fas fa-circle-check"></i>
-                <span>No duplicate column names</span>
-            </div>
-
-        </div>
-
-        <div class="info-note">
-            <i class="fas fa-lightbulb"></i>
-            <span>
-                Column names and data types must also match the input
-                requirements of your fraud detection model.
-            </span>
-        </div>
-
-    </section>
-
-
-    <!-- DATASET PREVIEW -->
-    <section class="content-card">
-
-        <div class="card-header">
-            <div>
-                <h2>
-                    <i class="fas fa-table"></i>
-                    Dataset Preview
-                </h2>
-                <p>Preview the first 10 transaction records.</p>
-            </div>
-
-            <span class="preview-label" id="previewCount">No data</span>
-        </div>
-
-
-        <div class="empty-state" id="emptyState">
-            <i class="fas fa-file-circle-plus"></i>
-            <h3>No Dataset Uploaded</h3>
-            <p>Upload a CSV file to display transaction records here.</p>
-        </div>
-
-
-        <div class="table-container" id="tableContainer" hidden>
-
-            <table>
-                <thead id="tableHead"></thead>
-                <tbody id="tableBody"></tbody>
-            </table>
-
-        </div>
-
-    </section>
-
-
-    <!-- VALIDATION RESULTS -->
-    <section class="content-card" id="validationCard" hidden>
-
-        <div class="card-header">
-            <div>
-                <h2>
-                    <i class="fas fa-shield-halved"></i>
-                    CSV Validation Results
-                </h2>
-                <p>Basic structure and consistency check.</p>
-            </div>
-
-            <span id="validationBadge" class="validation-badge">
-                Not Checked
-            </span>
-        </div>
-
-        <div class="validation-grid">
-
-            <div class="validation-box">
-                <span>Total Records</span>
-                <h2 id="validRecords">0</h2>
-            </div>
-
-            <div class="validation-box">
-                <span>Empty Rows</span>
-                <h2 id="emptyRecords">0</h2>
-            </div>
-
-            <div class="validation-box">
-                <span>Invalid Rows</span>
-                <h2 id="invalidRecords">0</h2>
-            </div>
-
-            <div class="validation-box">
-                <span>Duplicate Headers</span>
-                <h2 id="duplicateHeaders">0</h2>
-            </div>
-
-        </div>
-
-        <div id="validationDetails" class="validation-details"></div>
-
-    </section>
-
-
-    <!-- FOOTER -->
-    <footer class="footer">
-        FraudGuard AI | Real-Time Financial Fraud Detection & Transaction Monitoring System
-    </footer>
-
-</main>
-
-<script src="./upload.js"></script>
-
-</body>
-</html>
+  </section>
+</section>
+{% endblock %}

@@ -284,21 +284,12 @@
 
         <p class="menu-label">CUSTOMER MENU</p>
 
-        <a href="customer.html" class="nav-link active">
+        <a href="#dashboard" class="nav-link active">
             <i class="fa-solid fa-chart-pie"></i> Dashboard
         </a>
 
         <a href="#transactions" class="nav-link">
             <i class="fa-solid fa-money-bill-transfer"></i> My Transactions
-        </a>
-
-        <a href="#alerts" class="nav-link">
-            <i class="fa-solid fa-bell"></i> My Alerts
-            <span class="alert-count">2</span>
-        </a>
-
-        <a href="#report" class="nav-link">
-            <i class="fa-solid fa-flag"></i> Report Suspicious Activity
         </a>
 
         <a href="#profile" class="nav-link">
@@ -312,8 +303,8 @@
         <div class="sidebar-bottom">
             <i class="fa-solid fa-circle-user"></i>
             <div>
-                <strong>himal airee</strong>
-                <small>Customer Account</small>
+                <strong id="customerSidebarName">Customer</strong>
+                <small id="customerSidebarEmail">Loading...</small>
             </div>
         </div>
 
@@ -326,30 +317,16 @@
         <header class="topbar">
 
             <div class="customer-welcome">
-                <h4>Welcome back, himal airee!</h4>
+                <h4>Welcome back, <span id="customerWelcomeName">Customer</span>!</h4>
                 <p>Monitor your transactions and keep your account secure.</p>
             </div>
 
             <div class="top-actions">
-
-                <span class="live-status">
-                    <span class="live-dot"></span> Account Secure
-                </span>
-
-                <i class="fa-regular fa-bell notification"></i>
-
-                <span class="avatar">H</span>
-
+                <span class="avatar" id="customerHeaderAvatar">C</span>
             </div>
 
         </header>
 
-        <!-- ACCOUNT BALANCE -->
-        <section class="balance-card">
-            <p><i class="fa-solid fa-wallet"></i> Account Overview</p>
-            <h2>NPR 125,450.00</h2>
-            <small>Illustrative account balance</small>
-        </section>
 
         <!-- STATISTICS -->
         <section class="customer-stats">
@@ -359,7 +336,7 @@
                     <i class="fa-solid fa-money-bill-transfer"></i>
                 </div>
                 <p>Total Transactions</p>
-                <h2>156</h2>
+                <h2 id="totalTransactions">0</h2>
                 <small>Your transaction history</small>
             </div>
 
@@ -367,27 +344,27 @@
                 <div class="customer-icon green">
                     <i class="fa-solid fa-circle-check"></i>
                 </div>
-                <p>Successful Transactions</p>
-                <h2>148</h2>
-                <small>Successfully processed</small>
+                <p>Scored Transactions</p>
+                <h2 id="scoredTransactions">0</h2>
+                <small>Successfully assessed by the model</small>
             </div>
 
             <div class="customer-stat">
                 <div class="customer-icon red">
-                    <i class="fa-solid fa-shield-exclamation"></i>
+                    <i class="fa-solid fa-shield-halved"></i>
                 </div>
-                <p>Security Alerts</p>
-                <h2>2</h2>
-                <small>Require your attention</small>
+                <p>Flagged Predictions</p>
+                <h2 id="flaggedTransactions">0</h2>
+                <small>REVIEW or HIGH_RISK predictions</small>
             </div>
 
             <div class="customer-stat">
                 <div class="customer-icon orange">
                     <i class="fa-solid fa-clock"></i>
                 </div>
-                <p>Pending Transactions</p>
-                <h2>6</h2>
-                <small>Awaiting processing</small>
+                <p>Not Scored</p>
+                <h2 id="unscoredTransactions">0</h2>
+                <small>Transactions without a prediction</small>
             </div>
 
         </section>
@@ -435,6 +412,7 @@
 
                 <select id="statusFilter">
                     <option value="all">All Transactions</option>
+                    <option value="SCORED">Scored</option>
                     <option value="NOT_SCORED">Not Scored</option>
                 </select>
 
@@ -460,107 +438,35 @@
                 </table>
 
             </div>
-
-        </section>
-
-        <br>
-
-        <!-- ALERTS -->
-        <section class="customer-panel" id="alerts">
-
-            <h3>
-                <i class="fa-solid fa-triangle-exclamation"></i>
-                Security Notifications
-            </h3>
-
-            <div style="padding:15px; background:#351b25; border-radius:9px; margin-bottom:12px;">
-                <strong style="color:#fca5a5;">
-                    <i class="fa-solid fa-shield-halved"></i>
-                    Suspicious Transaction Detected
-                </strong>
-
-                <p style="color:#cbd5e1; margin-top:8px; font-size:13px;">
-                    Transaction TXN1005 has been flagged for unusual activity.
-                    Please review this transaction.
-                </p>
-            </div>
-
-            <div style="padding:15px; background:#332919; border-radius:9px;">
-                <strong style="color:#fcd34d;">
-                    <i class="fa-solid fa-bell"></i>
-                    Transaction Under Review
-                </strong>
-
-                <p style="color:#cbd5e1; margin-top:8px; font-size:13px;">
-                    Your transaction TXN1012 is currently under security review.
-                </p>
-            </div>
-
-        </section>
-
-        <br>
-
-        <!-- REPORT SUSPICIOUS ACTIVITY -->
-        <section class="customer-panel" id="report">
-
-            <h3>
-                <i class="fa-solid fa-flag"></i>
-                Report Suspicious Activity
-            </h3>
-
-            <form class="report-form" id="reportForm">
-
-                <label>
-                    Transaction ID
-
-                    <input type="text"
-                        id="reportTransaction"
-                        placeholder="Example: TXN1005"
-                        required>
-                </label>
-
-                <label>
-                    Issue Type
-
-                    <select id="issueType" required>
-                        <option value="">Select an issue</option>
-                        <option value="Unauthorized transaction">Unauthorized transaction</option>
-                        <option value="Unknown payment">Unknown payment</option>
-                        <option value="Incorrect amount">Incorrect amount</option>
-                        <option value="Suspicious activity">Suspicious activity</option>
-                        <option value="Other">Other</option>
-                    </select>
-                </label>
-
-                <label>
-                    Description
-
-                    <textarea id="reportDescription"
-                        placeholder="Describe the suspicious activity..."
-                        required></textarea>
-                </label>
-
-                <button type="submit" class="primary-btn">
-                    <i class="fa-solid fa-paper-plane"></i>
-                    Submit Report
+            <div class="customer-pagination" id="customerPagination">
+                <button type="button" id="previousPage" disabled>
+                    Previous
                 </button>
 
-                <p id="reportMessage" aria-live="polite"></p>
+                <span id="pageInfo">Page 1 of 1</span>
 
-            </form>
+                <button type="button" id="nextPage" disabled>
+                    Next
+                </button>
+            </div>
 
         </section>
 
         <br>
 
+        <br>
 
-                <!-- SUBMIT TRANSACTION -->
+            
         <section class="customer-panel" id="submit-transaction">
-
             <h3>
                 <i class="fa-solid fa-money-bill-transfer"></i>
-                Submit a Transaction
+                Simulate a Transaction
             </h3>
+
+            <p>
+                This is a simulated transaction for experimental fraud-risk
+                assessment. It does not initiate a real payment.
+            </p>
 
             <form class="report-form" id="transactionForm">
 
@@ -570,46 +476,68 @@
                         <option value="">Select transaction type</option>
                         <option value="TRANSFER">Transfer</option>
                         <option value="CASH_OUT">Cash Out</option>
-                        <option value="CASH_IN">Cash In</option>
-                        <option value="PAYMENT">Payment</option>
-                        <option value="DEBIT">Debit</option>
                     </select>
                 </label>
 
                 <label>
                     Amount (NPR)
-                    <input
-                        type="number"
-                        id="transactionAmount"
-                        min="0.01"
-                        step="0.01"
-                        placeholder="Enter transaction amount"
-                        required
-                    >
+                    <input type="number" id="transactionAmount"
+                        min="0.01" step="0.01" required
+                        placeholder="Enter transaction amount">
                 </label>
 
                 <label>
                     Destination Account
-                    <input
-                        type="text"
-                        id="transactionDestination"
-                        maxlength="64"
-                        placeholder="Enter destination account"
-                        required
-                    >
+                    <input type="text" id="transactionDestination"
+                        maxlength="64" required
+                        placeholder="Enter destination account">
+                </label>
+
+                <label>
+                    Sender Balance Before (NPR)
+                    <input type="number" id="oldbalanceOrg"
+                        min="0" step="0.01" required>
+                </label>
+
+                <label>
+                    Sender Balance After (NPR)
+                    <input type="number" id="newbalanceOrig"
+                        min="0" step="0.01" required>
+                </label>
+
+                <label>
+                    Recipient Balance Before (NPR)
+                    <input type="number" id="oldbalanceDest"
+                        min="0" step="0.01" required>
+                </label>
+
+                <label>
+                    Recipient Balance After (NPR)
+                    <input type="number" id="newbalanceDest"
+                        min="0" step="0.01" required>
                 </label>
 
                 <button type="submit" class="primary-btn">
-                    <i class="fa-solid fa-paper-plane"></i>
-                    Submit Transaction
+                    <i class="fa-solid fa-shield-halved"></i>
+                    Submit and Assess Risk
                 </button>
 
                 <p id="transactionMessage" aria-live="polite"></p>
 
+                <small>
+                    Experimental model trained on synthetic PaySim data.
+                    Recipient transaction history is unavailable for this
+                    simulation. Scores are not verified fraud probabilities
+                    for Nepalese payment systems.
+                </small>
+
             </form>
+        </section>
+
 
         </section>
 
+        <!-- PROFILE -->
         <!-- PROFILE -->
         <section class="customer-panel" id="profile">
 
@@ -620,19 +548,19 @@
 
             <div class="profile-info">
 
-                <div class="profile-avatar">R</div>
+                <div class="profile-avatar" id="profileAvatar">C</div>
 
                 <div>
-                    <strong>himal </strong>
-                    <p>Customer ID: CUS1001</p>
-                    <p>ram@example.com</p>
+                    <strong id="profileName">Loading...</strong>
+                    <p>Customer ID: <span id="profileCustomerId">—</span></p>
+                    <p id="profileEmail">Loading...</p>
                 </div>
 
             </div>
 
             <p style="color:#94a3b8; font-size:13px;">
                 Account status:
-                <span style="color:#34d399;">Active</span>
+                <span id="profileStatus" style="color:#34d399;">Checking...</span>
             </p>
 
         </section>
