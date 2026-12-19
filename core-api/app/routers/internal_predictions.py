@@ -121,8 +121,6 @@ def _prediction_matches(
         and existing.threshold_review == float(payload.threshold_review)
         and existing.threshold_high_risk == float(payload.threshold_high_risk)
         and existing.features == incoming_features
-        and existing.inference_ms == float(payload.inference_ms)
-        and existing.event_ingested_at == payload.event_ingested_at
     )
 
 def _risk_tier(
